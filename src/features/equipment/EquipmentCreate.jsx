@@ -29,6 +29,7 @@ export default function EquipmentCreate({ onNavigate }) {
   const [uploadedPhotoFile, setUploadedPhotoFile] = useState(null);
   const [uploadedDocumentFiles, setUploadedDocumentFiles] = useState(() => new Set());
   const [isDragging, setIsDragging] = useState(false);
+  const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
 
   // Options
   const [labs, setLabs] = useState([]);
@@ -149,12 +150,46 @@ export default function EquipmentCreate({ onNavigate }) {
     if (error) setError('');
   }
 
-  function handleSelectPhoto(e) {
-    const file = e.target.files?.[0];
+  function selectPhotoFile(file) {
     if (!file) return;
+    const isImageType = file.type
+      ? file.type.startsWith('image/')
+      : /\.(jpe?g|png|webp|gif)$/i.test(file.name);
+    if (!isImageType) {
+      setError('Foto peralatan harus berupa gambar (JPG, PNG, WEBP).');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Ukuran foto peralatan maksimal 5 MB.');
+      return;
+    }
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
     setPhotoFile(file);
     setPhotoPreview(URL.createObjectURL(file));
     if (error) setError('');
+  }
+
+  function handleSelectPhoto(e) {
+    const file = e.target.files?.[0];
+    selectPhotoFile(file);
+    e.target.value = '';
+  }
+
+  function handlePhotoDragOver(e) {
+    e.preventDefault();
+    setIsDraggingPhoto(true);
+  }
+
+  function handlePhotoDragLeave(e) {
+    e.preventDefault();
+    setIsDraggingPhoto(false);
+  }
+
+  function handlePhotoDrop(e) {
+    e.preventDefault();
+    setIsDraggingPhoto(false);
+    const file = e.dataTransfer.files?.[0];
+    selectPhotoFile(file);
   }
 
   function handleRemovePhoto() {
@@ -544,23 +579,27 @@ export default function EquipmentCreate({ onNavigate }) {
                 </div>
               ) : (
                 <div
+                  onDragOver={handlePhotoDragOver}
+                  onDragLeave={handlePhotoDragLeave}
+                  onDrop={handlePhotoDrop}
                   style={{
-                    border: '2px dashed var(--clr-dark-300)',
+                    border: `2px dashed ${isDraggingPhoto ? 'var(--clr-primary-500)' : 'var(--clr-dark-300)'}`,
                     borderRadius: 'var(--radius-xl)',
                     padding: 'var(--sp-6)',
                     textAlign: 'center',
-                    background: 'var(--clr-dark-50)',
-                    transition: 'border-color var(--duration-fast)',
+                    background: isDraggingPhoto ? 'var(--clr-primary-50)' : 'var(--clr-dark-50)',
+                    transition: 'border-color var(--duration-fast), background var(--duration-fast)',
+                    cursor: 'copy',
                   }}
                 >
-                  <div style={{ width: 44, height: 44, background: 'var(--clr-primary-50)', color: 'var(--clr-primary-500)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto var(--sp-2)' }}>
+                  <div style={{ width: 44, height: 44, background: isDraggingPhoto ? 'var(--clr-primary-100)' : 'var(--clr-primary-50)', color: 'var(--clr-primary-500)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto var(--sp-2)' }}>
                     <Upload size={20} />
                   </div>
                   <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--fw-semibold)', color: 'var(--clr-dark-800)', marginBottom: 2 }}>
-                    Unggah Foto Peralatan
+                    {isDraggingPhoto ? 'Lepaskan foto di sini...' : 'Unggah Foto Peralatan'}
                   </div>
                   <p style={{ fontSize: 'var(--text-xs)', color: 'var(--clr-dark-500)', marginBottom: 'var(--sp-3)' }}>
-                    Format yang didukung: JPG, PNG, WEBP (Maks. 5MB)
+                    Seret &amp; lepas foto ke sini, atau klik tombol di bawah. Format: JPG, PNG, WEBP (Maks. 5MB)
                   </p>
                   <label className="btn btn-secondary btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
                     <Plus size={14} /> Pilih Foto Peralatan
