@@ -153,6 +153,7 @@ export default function EquipmentDetail({
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadingDocument, setUploadingDocument] = useState(false);
+  const [docDragOver, setDocDragOver] = useState(false);
   const [msg, setMsg] = useState("");
   const [qrSrc, setQrSrc] = useState("");
   const [reviewLogs, setReviewLogs] = useState([]);
@@ -569,6 +570,29 @@ export default function EquipmentDetail({
     }
   }
 
+  async function handleDocumentDrop(e) {
+    e.preventDefault();
+    setDocDragOver(false);
+    if (!canEditEquipment || uploadingDocument) return;
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setMsg("Ukuran dokumen maksimal 10 MB.");
+      return;
+    }
+    setUploadingDocument(true);
+    setMsg("");
+    try {
+      await dokumenApi.upload(equipmentId, file);
+      setMsg("Dokumen berhasil diunggah!");
+      await loadData();
+    } catch (err) {
+      setMsg(`Gagal mengunggah dokumen: ${err.message}`);
+    } finally {
+      setUploadingDocument(false);
+    }
+  }
+
   if (loading)
     return (
       <div className="page-container fade-in-up">
@@ -884,14 +908,72 @@ export default function EquipmentDetail({
     );
   }
 
+  async function composeQrWithAssetNumberBlob(qrBlob, nomorAset) {
+    const label = String(nomorAset || "").trim();
+    if (!label) return qrBlob;
+
+    const sourceUrl = URL.createObjectURL(qrBlob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error("Gambar QR tidak dapat dimuat."));
+        image.src = sourceUrl;
+      });
+
+      const qrWidth = img.naturalWidth || img.width || 256;
+      const qrHeight = img.naturalHeight || img.height || 256;
+      const padding = 16;
+      const labelAreaHeight = 40;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = qrWidth + padding * 2;
+      canvas.height = qrHeight + padding + labelAreaHeight;
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return qrBlob;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, padding, padding, qrWidth, qrHeight);
+
+      ctx.fillStyle = "#0f172a";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      let fontSize = 18;
+      const maxTextWidth = canvas.width - 16;
+      ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+      while (fontSize > 11 && ctx.measureText(label).width > maxTextWidth) {
+        fontSize -= 1;
+        ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+      }
+      ctx.fillText(
+        label,
+        canvas.width / 2,
+        padding + qrHeight + Math.floor(labelAreaHeight / 2) - 2,
+      );
+
+      return await new Promise((resolve) =>
+        canvas.toBlob((result) => resolve(result || qrBlob), "image/png"),
+      );
+    } finally {
+      URL.revokeObjectURL(sourceUrl);
+    }
+  }
+
   async function handleDownloadQR() {
-    const fileName = `QR-Peralatan-ID${canonicalEquipmentId}-${peralatan?.nomor_aset || "aset"}.png`;
+    const safeAsset = (peralatan?.nomor_aset || "aset").replace(/[/\\?%*:|"<>]/g, "-");
+    const fileName = `QR-Peralatan-ID${canonicalEquipmentId}-${safeAsset}.png`;
     let blobUrl = "";
     try {
-      const blob = await fetchBlobWithAuth(
+      const rawBlob = await fetchBlobWithAuth(
         `/api/peralatan/${canonicalEquipmentId}/qr`,
       );
-      blobUrl = URL.createObjectURL(blob);
+      const downloadableBlob = await composeQrWithAssetNumberBlob(
+        rawBlob,
+        peralatan?.nomor_aset,
+      );
+      blobUrl = URL.createObjectURL(downloadableBlob);
       const link = document.createElement("a");
       link.href = blobUrl;
       link.download = fileName;
@@ -1521,6 +1603,10 @@ export default function EquipmentDetail({
                     }
                   />
                   <InfoRow
+                    label="Acuan IK / TP / Manual Book"
+                    value={peralatan.acuan_kriteria || "–"}
+                  />
+                  <InfoRow
                     label="Kelompok Aset"
                     value={
                       assetGroup
@@ -1707,7 +1793,13 @@ export default function EquipmentDetail({
           )}
 
           {visibleDetailSection === "dokumen" && canViewLabDocuments && (
-            <section className="card equipment-document-card">
+            <section
+              className="card equipment-document-card"
+              onDragOver={(e) => { e.preventDefault(); setDocDragOver(true); }}
+              onDragLeave={() => setDocDragOver(false)}
+              onDrop={handleDocumentDrop}
+              style={docDragOver ? { border: '2px dashed var(--clr-primary-500)', background: 'var(--clr-primary-50, #fef2f2)', transition: 'all var(--duration-fast)' } : {}}
+            >
               <div className="card-header">
                 <h2 className="card-title">Dokumen Peralatan</h2>
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>

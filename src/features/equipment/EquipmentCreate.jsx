@@ -21,13 +21,14 @@ export default function EquipmentCreate({ onNavigate }) {
   const { success: toastSuccess } = useToast();
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError]     = useState('');
+  const [error, setError] = useState('');
   const [documentFiles, setDocumentFiles] = useState([]);
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [createdEquipmentId, setCreatedEquipmentId] = useState(null);
   const [uploadedPhotoFile, setUploadedPhotoFile] = useState(null);
   const [uploadedDocumentFiles, setUploadedDocumentFiles] = useState(() => new Set());
+  const [isDragging, setIsDragging] = useState(false);
 
   // Options
   const [labs, setLabs] = useState([]);
@@ -40,11 +41,13 @@ export default function EquipmentCreate({ onNavigate }) {
   const [form, setForm] = useState({
     // Step 0: Info Dasar
     nama_peralatan: '',
+    nomor_aset: '',
     kategori_id: 0,
     merek: '',
     tipe_model: '',
     nomor_seri: '',
     peranti_lunak_versi: '',
+    acuan_kriteria: '',
     keterangan: '',
     status_alat: 'Karantina',
     // Step 1: Lokasi
@@ -163,13 +166,42 @@ export default function EquipmentCreate({ onNavigate }) {
   function handleAddFiles(e) {
     const selected = Array.from(e.target.files || []);
     if (selected.length === 0) return;
+    addFilesToList(selected);
+    if (error) setError('');
+    e.target.value = '';
+  }
+
+  function addFilesToList(newFiles) {
+    const MAX_SIZE = 10 * 1024 * 1024; // 10 MB
+    const oversized = newFiles.filter((f) => f.size > MAX_SIZE);
+    if (oversized.length > 0) {
+      setError(`File ${oversized.map((f) => f.name).join(', ')} melebihi batas maksimal 10 MB.`);
+      return;
+    }
     setDocumentFiles((prev) => {
       const existingNames = new Set(prev.map((f) => f.name));
-      const newUnique = selected.filter((f) => !existingNames.has(f.name));
+      const newUnique = newFiles.filter((f) => !existingNames.has(f.name));
       return [...prev, ...newUnique];
     });
     if (error) setError('');
-    e.target.value = '';
+  }
+
+  function handleDragOver(e) {
+    e.preventDefault();
+    setIsDragging(true);
+  }
+
+  function handleDragLeave(e) {
+    e.preventDefault();
+    setIsDragging(false);
+  }
+
+  function handleDrop(e) {
+    e.preventDefault();
+    setIsDragging(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length === 0) return;
+    addFilesToList(files);
   }
 
   function handleRemoveFile(index) {
@@ -262,7 +294,7 @@ export default function EquipmentCreate({ onNavigate }) {
           ) {
             await kalibrasiApi.complete(cycle.id, {
               no_sertifikat: form.no_sertifikat.trim(),
-              diterbitkan_oleh: form.diterbitkan_oleh.trim(),
+              diterbitkan_oleh: form.metode_kalibrasi === 'Internal' ? (form.diterbitkan_oleh?.trim() || 'TTH') : form.diterbitkan_oleh.trim(),
               tgl_kalibrasi: form.tgl_kalibrasi,
               sertifikat_pdf: form.sertifikat_pdf_file,
               buat_rencana_berikutnya: false,
@@ -360,7 +392,7 @@ export default function EquipmentCreate({ onNavigate }) {
         }
       }
 
-      
+
 
       // Peralatan baru berstatus Karantina dan masuk ke daftar verifikasi (menunggu verifikasi)
       toastSuccess(`Peralatan "${form.nama_peralatan}" berhasil ditambahkan dan masuk ke daftar verifikasi.`);
@@ -464,6 +496,18 @@ export default function EquipmentCreate({ onNavigate }) {
                 placeholder="Contoh: Digital Multimeter / Spektrofotometer UV-Vis"
                 value={form.nama_peralatan}
                 onChange={(e) => setField('nama_peralatan', e.target.value)}
+                style={{ fontSize: 'var(--text-base)', padding: '10px 14px' }}
+              />
+            </FormField>
+
+            <FormField label="Nomor Aset" htmlFor="input-nomor-aset" hint="Format: Angka/Lab (contoh: 001/TTH). Nomor dapat diinput atau diubah secara manual (custom)." hintId="help-input-nomor-aset">
+              <input
+                id="input-nomor-aset"
+                className="form-input"
+                aria-describedby="help-input-nomor-aset"
+                placeholder="Contoh: 001/TTH (kosongkan untuk otomatis)"
+                value={form.nomor_aset}
+                onChange={(e) => setField('nomor_aset', e.target.value)}
                 style={{ fontSize: 'var(--text-base)', padding: '10px 14px' }}
               />
             </FormField>
@@ -588,14 +632,25 @@ export default function EquipmentCreate({ onNavigate }) {
               </FormField>
             </div>
 
-            <FormField label={<><HardDrive size={15} style={{ color: 'var(--clr-primary-500)' }} /> Perangkat Lunak / Software (Versi/Firmware)</>} htmlFor="input-software" hint="Isi versi firmware yang tertanam di alat atau versi software yang digunakan untuk mengoperasikannya." hintId="help-input-software" required>
+            <FormField label={<><HardDrive size={15} style={{ color: 'var(--clr-primary-500)' }} /> Perangkat Lunak / Software (Versi/Firmware)</>} htmlFor="input-software" hint='Isi versi firmware yang tertanam di alat atau versi software yang digunakan. Isi "-" jika tidak ada.' hintId="help-input-software" required>
               <input
                 id="input-software"
                 className="form-input"
                 aria-describedby="help-input-software"
-                placeholder="Contoh: LabVIEW v2023 / Firmware v1.4.2"
+                placeholder='Contoh: LabVIEW v2023 / Firmware v1.4.2 (isi "-" jika tidak ada)'
                 value={form.peranti_lunak_versi}
                 onChange={(e) => setField('peranti_lunak_versi', e.target.value)}
+              />
+            </FormField>
+
+            <FormField label="Acuan Instruksi Kerja / Test Prosedur / Manual Book" htmlFor="input-acuan-kriteria" hint='Isi nomor Instruksi Kerja, Test Prosedur, atau Manual Book yang menjadi acuan. Isi "-" jika tidak ada.' hintId="help-input-acuan-kriteria" required>
+              <input
+                id="input-acuan-kriteria"
+                className="form-input"
+                aria-describedby="help-input-acuan-kriteria"
+                placeholder='Contoh: TLKM/IK/LAB/001 (isi "-" jika tidak ada)'
+                value={form.acuan_kriteria}
+                onChange={(e) => setField('acuan_kriteria', e.target.value)}
               />
             </FormField>
 
@@ -700,12 +755,12 @@ export default function EquipmentCreate({ onNavigate }) {
               </div>
             </div>
 
-            {/* Alert Persyaratan Minimal 2 Dokumen */}
+            {/* Alert Persyaratan Minimal 1 Dokumen */}
             <div
               style={{
                 padding: 'var(--sp-4) var(--sp-5)',
-                background: documentFiles.length >= 2 ? 'var(--clr-success-100)' : 'var(--clr-info-100)',
-                border: `1px solid ${documentFiles.length >= 2 ? 'var(--clr-success-500)' : 'var(--clr-info-500)'}`,
+                background: documentFiles.length >= 1 ? 'var(--clr-success-100)' : 'var(--clr-info-100)',
+                border: `1px solid ${documentFiles.length >= 1 ? 'var(--clr-success-500)' : 'var(--clr-info-500)'}`,
                 borderRadius: 'var(--radius-lg)',
                 display: 'flex',
                 alignItems: 'flex-start',
@@ -715,53 +770,57 @@ export default function EquipmentCreate({ onNavigate }) {
               <ShieldCheck
                 size={20}
                 style={{
-                  color: documentFiles.length >= 2 ? 'var(--clr-success-500)' : 'var(--clr-info-500)',
+                  color: documentFiles.length >= 1 ? 'var(--clr-success-500)' : 'var(--clr-info-500)',
                   flexShrink: 0,
                   marginTop: 2,
                 }}
               />
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--fw-bold)', marginBottom: 2 }}>
-                  Persyaratan Dokumen: Minimal 2 File Wajib
+                  Persyaratan Dokumen: Minimal 1 File Wajib
                 </div>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--clr-dark-700)', lineHeight: '1.5' }}>
-                  Wajib menyimpan <strong>minimal 2 file dokumen</strong> untuk setiap peralatan baru.
+                  Wajib mengunggah <strong>minimal satu (1) file dokumen</strong> sebelum menyimpan data peralatan. Maksimal ukuran per file adalah 10 MB.
                 </div>
                 <div style={{ marginTop: 6 }}>
                   <span
-                    className={`badge ${documentFiles.length >= 2 ? 'badge-aktif' : 'badge-kalibrasi'}`}
+                    className={`badge ${documentFiles.length >= 1 ? 'badge-aktif' : 'badge-kalibrasi'}`}
                     style={{ fontSize: 'var(--text-xs)', fontWeight: 'var(--fw-bold)' }}
                   >
-                    Terpilih: {documentFiles.length} dari minimal 2 dokumen
+                    Total dokumen terpilih: {documentFiles.length} file
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Dropzone Multi-Upload */}
+            {/* Dropzone Multi-Upload with Drag & Drop */}
             <div className="form-group">
               <label className="form-label">
-                Unggah File Dokumen <span className="required">* (Min. 2 file)</span>
+                Unggah File Dokumen <span className="required">* (Min. 1 file, Maks. 10 MB)</span>
               </label>
 
               <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
                 style={{
-                  border: '2px dashed var(--clr-dark-300)',
+                  border: `2px dashed ${isDragging ? 'var(--clr-primary-500)' : 'var(--clr-dark-300)'}`,
                   borderRadius: 'var(--radius-xl)',
                   padding: 'var(--sp-8)',
                   textAlign: 'center',
-                  background: 'var(--clr-dark-50)',
-                  transition: 'border-color var(--duration-fast)',
+                  background: isDragging ? 'var(--clr-primary-50)' : 'var(--clr-dark-50)',
+                  transition: 'border-color var(--duration-fast), background var(--duration-fast)',
+                  cursor: 'copy',
                 }}
               >
-                <div style={{ width: 48, height: 48, background: 'var(--clr-primary-50)', color: 'var(--clr-primary-500)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto var(--sp-3)' }}>
+                <div style={{ width: 48, height: 48, background: isDragging ? 'var(--clr-primary-100)' : 'var(--clr-primary-50)', color: 'var(--clr-primary-500)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto var(--sp-3)' }}>
                   <Upload size={24} />
                 </div>
                 <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--fw-semibold)', color: 'var(--clr-dark-800)', marginBottom: 4 }}>
-                  Pilih file dokumen peralatan
+                  {isDragging ? 'Lepaskan file dokumen di sini...' : 'Pilih file dokumen peralatan'}
                 </div>
                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--clr-dark-500)', marginBottom: 'var(--sp-4)' }}>
-                  Format yang didukung: PDF, JPG, PNG, DOCX, XLSX (Bisa pilih lebih dari 1 file sekaligus)
+                  Seret & lepas file ke sini, atau klik tombol di bawah. Format didukung: PDF, JPG, PNG, DOCX, XLSX (Maks. 10 MB per file)
                 </p>
 
                 <label className="btn btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
@@ -828,7 +887,11 @@ export default function EquipmentCreate({ onNavigate }) {
         )}
 
         {/* ---- STEP 4: Konfirmasi ---- */}
-        {step === 4 && (
+        {step === 4 && (() => {
+          const selectedLab = labs.find((l) => String(l.id) === String(form.lab_id));
+          const labCode = selectedLab?.kode_labs || 'Lab';
+          const customNomorAset = String(form.nomor_aset || '').trim();
+          return (
           <div key="step-konfirmasi" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-6)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-3)', borderBottom: '1px solid var(--clr-dark-100)', paddingBottom: 'var(--sp-4)' }}>
               <CheckCircle size={22} style={{ color: 'var(--clr-primary-500)' }} />
@@ -840,12 +903,14 @@ export default function EquipmentCreate({ onNavigate }) {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)', background: 'var(--clr-dark-50)', padding: 'var(--sp-5)', borderRadius: 'var(--radius-lg)' }}>
               <ConfirmRow label="Nama Peralatan" value={form.nama_peralatan} />
+              <ConfirmRow label="Nomor Aset" value={customNomorAset ? `${customNomorAset} (Custom)` : `Otomatis (Format: Angka/${labCode})`} />
 
               <ConfirmRow label="Foto Peralatan" value={photoFile ? photoFile.name : '–'} />
               <ConfirmRow label="Kategori" value={categories.find((k) => k.id === form.kategori_id)?.label || '–'} />
               <ConfirmRow label="Merek / Tipe" value={[form.merek, form.tipe_model].filter(Boolean).join(' / ') || '–'} />
               <ConfirmRow label="No. Seri" value={form.nomor_seri || '–'} />
               <ConfirmRow label="Software / Versi" value={form.peranti_lunak_versi || '–'} />
+              <ConfirmRow label="Acuan IK / TP / Manual Book" value={form.acuan_kriteria || '–'} />
               <ConfirmRow label="Ruangan ID" value={form.ruangan_id || '–'} />
               <ConfirmRow label="Kelompok Aset ID" value={form.kelompok_aset_id || '–'} />
               <ConfirmRow label="Jumlah Dokumen" value={`${documentFiles.length} file terlampir`} />
@@ -853,10 +918,15 @@ export default function EquipmentCreate({ onNavigate }) {
 
             <div className="alert alert-info" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 'var(--sp-3)' }}>
               <Package size={18} style={{ flexShrink: 0 }} />
-              <span>Nomor aset akan otomatis digenerate secara unik oleh sistem backend SiKEPo setelah disimpan.</span>
+              <span>
+                {customNomorAset
+                  ? `Nomor aset yang akan disimpan: ${customNomorAset}`
+                  : `Nomor aset akan otomatis digenerate dengan format Angka/${labCode} setelah disimpan.`}
+              </span>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Footer Navigation Buttons */}
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 'var(--sp-8)', paddingTop: 'var(--sp-6)', borderTop: '1px solid var(--clr-dark-100)' }}>

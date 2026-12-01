@@ -288,10 +288,11 @@ export default function InspectionCycleManagement({ type }) {
   }
 
   function openCheckout(cycle) {
+    const isInternal = (cycle.metode || "Eksternal") === "Internal";
     setSelectedCycle(cycle);
     setCheckoutForm({
       metode: cycle.metode || "Eksternal",
-      lab_kalibrasi: cycle.lab_kalibrasi || "",
+      lab_kalibrasi: isInternal ? "TTH" : (cycle.lab_kalibrasi || ""),
       tanggal_keluar: dateOnly(cycle.tanggal_keluar),
       perkiraan_kembali: dateOnly(cycle.perkiraan_kembali),
     });
@@ -304,7 +305,7 @@ export default function InspectionCycleManagement({ type }) {
       ...EMPTY_RESULT_FORM,
       tgl_kalibrasi: dateOnly(cycle.tgl_kalibrasi),
       no_sertifikat: cycle.no_sertifikat || "",
-      diterbitkan_oleh: cycle.diterbitkan_oleh || "",
+      diterbitkan_oleh: cycle.diterbitkan_oleh || (cycle.metode === "Internal" ? "TTH" : ""),
       tgl_pemeriksaan_terakhir: dateOnly(cycle.tgl_pemeriksaan_terakhir),
       tgl_jatuh_tempo: dateOnly(cycle.tgl_jatuh_tempo),
       pelaksana: cycle.pelaksana || "",
@@ -503,7 +504,17 @@ export default function InspectionCycleManagement({ type }) {
   }
 
   function updateCheckoutField(name, value) {
-    setCheckoutForm((previous) => ({ ...previous, [name]: value }));
+    setCheckoutForm((previous) => {
+      const updated = { ...previous, [name]: value };
+      if (name === "metode") {
+        if (value === "Internal") {
+          updated.lab_kalibrasi = "TTH";
+        } else if (previous.lab_kalibrasi === "TTH") {
+          updated.lab_kalibrasi = "";
+        }
+      }
+      return updated;
+    });
   }
 
   function updateResultField(name, value) {
@@ -687,7 +698,7 @@ export default function InspectionCycleManagement({ type }) {
                 canManage={false}
                 saving={saving}
                 config={config}
-                onStart={() => {}}
+                onStart={() => { }}
                 onResult={openResult}
                 emptyText="History akan muncul setelah siklus selesai."
               />
@@ -944,8 +955,8 @@ function CreateCycleForm({ type, equipment, form, onChange, onSubmit, onCancel, 
               <option value="36">3 tahun (36 bulan)</option>
             </select>
           </FormField>
-          <FormField label="Acuan pembanding" htmlFor="cycle-reference">
-            <input id="cycle-reference" className="form-input" name="acuan_pembanding" value={form.acuan_pembanding} onChange={onChange} placeholder="Nama/nomor acuan" />
+          <FormField label="Acuan pembanding" htmlFor="cycle-reference" hint='Isi "-" jika tidak ada.'>
+            <input id="cycle-reference" className="form-input" name="acuan_pembanding" value={form.acuan_pembanding} onChange={onChange} placeholder='Nama/nomor acuan (isi "-" jika tidak ada)' />
           </FormField>
           <label className="inspection-check-option"><input type="checkbox" name="fungsi_sbg_alat_standar" checked={form.fungsi_sbg_alat_standar} onChange={onChange} /><span>Berfungsi sebagai alat standar</span></label>
         </>
@@ -983,9 +994,10 @@ function EquipmentCheckoutForm({ form, onChange, onSubmit, onCancel, saving }) {
         <input
           id="checkout-calibration-lab"
           className="form-input"
-          value={form.lab_kalibrasi}
+          value={form.metode === "Internal" ? "TTH" : form.lab_kalibrasi}
           onChange={(event) => onChange("lab_kalibrasi", event.target.value)}
-          placeholder="Nama laboratorium kalibrasi"
+          placeholder={form.metode === "Internal" ? "TTH (otomatis)" : "Nama laboratorium kalibrasi"}
+          readOnly={form.metode === "Internal"}
           required
         />
       </FormField>
@@ -1048,15 +1060,35 @@ function CycleResultForm({ type, cycle, form, onChange, onSubmit, onCancel, savi
               required
             />
           </FormField>
-          <FormField label="Diterbitkan oleh" htmlFor="result-certificate-issuer" required>
-            <input
-              id="result-certificate-issuer"
-              className="form-input"
-              value={form.diterbitkan_oleh}
-              onChange={(event) => onChange("diterbitkan_oleh", event.target.value)}
+          {cycle?.metode === "Internal" ? (
+            <FormField
+              label="Diterbitkan oleh"
+              htmlFor="result-certificate-issuer"
+              hint="Otomatis TTH untuk kalibrasi internal (sesuai Lab). Pilih Dihapuskan jika diperlukan."
               required
-            />
-          </FormField>
+            >
+              <select
+                id="result-certificate-issuer"
+                className="form-select"
+                value={form.diterbitkan_oleh || "TTH"}
+                onChange={(event) => onChange("diterbitkan_oleh", event.target.value)}
+                required
+              >
+                <option value="TTH">TTH</option>
+                <option value="Dihapuskan">Dihapuskan</option>
+              </select>
+            </FormField>
+          ) : (
+            <FormField label="Diterbitkan oleh" htmlFor="result-certificate-issuer" required>
+              <input
+                id="result-certificate-issuer"
+                className="form-input"
+                value={form.diterbitkan_oleh}
+                onChange={(event) => onChange("diterbitkan_oleh", event.target.value)}
+                required
+              />
+            </FormField>
+          )}
         </>
       ) : (
         <>

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { FormField } from '../../../shared/components/ui/index.js';
 
 function DetailInputField({
@@ -53,12 +54,43 @@ function StandardEquipmentToggle({ id, checked, onChange }) {
 }
 
 function PeriodicActivityFields({ form, setField }) {
+  // Item 10 & Item 1: Jika kalibrasi Internal, auto-fill lab_kalibrasi = TTH & diterbitkan_oleh = TTH
+  const handleMetodeKalibrasiChange = (value) => {
+    setField('metode_kalibrasi', value);
+    if (value === 'Internal') {
+      setField('lab_kalibrasi', 'TTH');
+      setField('diterbitkan_oleh', 'TTH');
+    } else {
+      // Reset jika sebelumnya Internal
+      if (form.lab_kalibrasi === 'TTH') {
+        setField('lab_kalibrasi', '');
+      }
+      if (form.diterbitkan_oleh === 'TTH' || form.diterbitkan_oleh === 'Dihapuskan') {
+        setField('diterbitkan_oleh', '');
+      }
+    }
+  };
+
+  // Item 1: Jika metode kalibrasi Internal, diterbitkan oleh hanya TTH/Dihapuskan dan otomatis TTH
+  const isInternal = form.metode_kalibrasi === 'Internal';
+
+  useEffect(() => {
+    if (form.metode_pemeriksaan === 'kalibrasi' && form.metode_kalibrasi === 'Internal') {
+      if (!form.lab_kalibrasi) {
+        setField('lab_kalibrasi', 'TTH');
+      }
+      if (!form.diterbitkan_oleh || (form.diterbitkan_oleh !== 'TTH' && form.diterbitkan_oleh !== 'Dihapuskan')) {
+        setField('diterbitkan_oleh', 'TTH');
+      }
+    }
+  }, [form.metode_pemeriksaan, form.metode_kalibrasi]);
+
   return (
     <>
       <FormField
         label="Metode Pemeriksaan Berkala"
         htmlFor="d-metode-pemeriksaan"
-        hint="Pilih kalibrasi atau verifikasi fungsi untuk peralatan ini."
+        hint="Pilih kalibrasi, verifikasi fungsi, atau pemeriksaan berkala untuk peralatan ini."
         hintId="d-metode-pemeriksaan-help"
         required
       >
@@ -71,6 +103,7 @@ function PeriodicActivityFields({ form, setField }) {
         >
           <option value="kalibrasi">Kalibrasi</option>
           <option value="verifikasi fungsi">Verifikasi fungsi</option>
+          <option value="pemeriksaan berkala">Pemeriksaan Berkala</option>
         </select>
       </FormField>
 
@@ -81,7 +114,7 @@ function PeriodicActivityFields({ form, setField }) {
               id="d-metode-kalibrasi"
               className="form-select"
               value={form.metode_kalibrasi}
-              onChange={(event) => setField('metode_kalibrasi', event.target.value)}
+              onChange={(event) => handleMetodeKalibrasiChange(event.target.value)}
             >
               <option value="Eksternal">Eksternal</option>
               <option value="Internal">Internal</option>
@@ -92,7 +125,8 @@ function PeriodicActivityFields({ form, setField }) {
             label="Laboratorium Kalibrasi"
             value={form.lab_kalibrasi}
             onChange={(event) => setField('lab_kalibrasi', event.target.value)}
-            placeholder="Laboratorium Kalibrasi ABC"
+            placeholder={isInternal ? 'TTH (otomatis)' : 'Laboratorium Kalibrasi ABC'}
+            readOnly={isInternal}
           />
           <FormField label="Interval Kalibrasi" htmlFor="d-interval-kalibrasi" required>
             <select
@@ -114,13 +148,33 @@ function PeriodicActivityFields({ form, setField }) {
             onChange={(event) => setField('no_sertifikat', event.target.value)}
             placeholder="CERT-2026-001"
           />
-          <DetailInputField
-            id="d-penerbit-sertifikat"
-            label="Diterbitkan Oleh"
-            value={form.diterbitkan_oleh}
-            onChange={(event) => setField('diterbitkan_oleh', event.target.value)}
-            placeholder="Laboratorium Kalibrasi ABC"
-          />
+          {/* Item 1: Diterbitkan Oleh - Internal hanya TTH/Dihapuskan (Otomatis TTH) */}
+          {isInternal ? (
+            <FormField
+              label="Diterbitkan Oleh"
+              htmlFor="d-penerbit-sertifikat"
+              hint="Otomatis TTH untuk kalibrasi internal (sesuai Lab). Pilih Dihapuskan jika diperlukan."
+              required
+            >
+              <select
+                id="d-penerbit-sertifikat"
+                className="form-select"
+                value={form.diterbitkan_oleh || 'TTH'}
+                onChange={(event) => setField('diterbitkan_oleh', event.target.value)}
+              >
+                <option value="TTH">TTH</option>
+                <option value="Dihapuskan">Dihapuskan</option>
+              </select>
+            </FormField>
+          ) : (
+            <DetailInputField
+              id="d-penerbit-sertifikat"
+              label="Diterbitkan Oleh"
+              value={form.diterbitkan_oleh}
+              onChange={(event) => setField('diterbitkan_oleh', event.target.value)}
+              placeholder="Laboratorium Kalibrasi ABC"
+            />
+          )}
           <DetailInputField
             id="d-tgl-kalibrasi"
             label="Tanggal Kalibrasi"
@@ -131,7 +185,7 @@ function PeriodicActivityFields({ form, setField }) {
           <FormField
             label="Upload Sertifikat Kalibrasi (PDF)"
             htmlFor="d-sertifikat-pdf"
-            hint="File PDF, maksimal 15 MB."
+            hint="File PDF, maksimal 10 MB."
             hintId="d-sertifikat-pdf-help"
             required
           >
@@ -144,6 +198,47 @@ function PeriodicActivityFields({ form, setField }) {
               aria-describedby="d-sertifikat-pdf-help"
             />
           </FormField>
+        </div>
+      ) : form.metode_pemeriksaan === 'pemeriksaan berkala' ? (
+        /* Item 9: Pemeriksaan Berkala - simplified fields */
+        <div className="form-grid-2" style={{ gridColumn: '1/-1' }}>
+          <FormField label="Interval Pemeriksaan Berkala" htmlFor="d-interval-berkala" required>
+            <select
+              id="d-interval-berkala"
+              className="form-select"
+              value={form.interval_bulan}
+              onChange={(event) => setField('interval_bulan', event.target.value)}
+            >
+              <option value="">Pilih interval</option>
+              <option value="6">6 bulan</option>
+              <option value="12">1 tahun (12 bulan)</option>
+              <option value="24">2 tahun (24 bulan)</option>
+              <option value="36">3 tahun (36 bulan)</option>
+            </select>
+          </FormField>
+          <DetailInputField
+            id="d-tgl-pemeriksaan-terakhir-berkala"
+            label="Tanggal Pemeriksaan Terakhir"
+            type="date"
+            value={form.tgl_pemeriksaan_terakhir}
+            onChange={(event) => setField('tgl_pemeriksaan_terakhir', event.target.value)}
+          />
+          <DetailInputField
+            id="d-tgl-jatuh-tempo-berkala"
+            label="Tanggal Jatuh Tempo"
+            type="date"
+            value={form.tgl_jatuh_tempo}
+            onChange={(event) => setField('tgl_jatuh_tempo', event.target.value)}
+            helpText="Dihitung otomatis dari tanggal pemeriksaan terakhir dan interval pemeriksaan."
+            readOnly
+          />
+          <DetailInputField
+            id="d-pelaksana-berkala"
+            label="Pelaksana"
+            value={form.pelaksana}
+            onChange={(event) => setField('pelaksana', event.target.value)}
+            placeholder="Nama Pelaksana"
+          />
         </div>
       ) : (
         <div className="form-grid-2" style={{ gridColumn: '1/-1' }}>
@@ -196,7 +291,8 @@ function PeriodicActivityFields({ form, setField }) {
             label="Acuan Pembanding"
             value={form.acuan_pembanding}
             onChange={(event) => setField('acuan_pembanding', event.target.value)}
-            placeholder="Sensor referensi suhu dan kelembapan"
+            placeholder='Sensor referensi suhu (isi "-" jika tidak ada)'
+            helpText='Isi "-" jika tidak ada acuan pembanding.'
           />
           <DetailInputField
             id="d-pelaksana-verifikasi"
@@ -227,7 +323,7 @@ function PeriodicActivityFields({ form, setField }) {
           <FormField
             label="Upload Dokumen Laporan (PDF)"
             htmlFor="d-pdf-laporan"
-            hint="File PDF, maksimal 15 MB."
+            hint="File PDF, maksimal 10 MB."
             hintId="d-pdf-laporan-help"
             required
           >

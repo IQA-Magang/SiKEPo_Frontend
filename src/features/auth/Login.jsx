@@ -20,9 +20,18 @@ export default function Login({ onNavigate }) {
 
   const toast = useToast();
 
+  const getRedirectTarget = () => {
+    const params = new URLSearchParams(window.location.search);
+    const target = params.get('redirect') || params.get('returnUrl');
+    if (target && target.startsWith('/') && !target.startsWith('//')) {
+      return target;
+    }
+    return '/dashboard';
+  };
+
   useEffect(() => {
     if (getToken()) {
-      onNavigate('/dashboard', { replace: true });
+      onNavigate(getRedirectTarget(), { replace: true });
     }
   }, [onNavigate]);
 
@@ -79,7 +88,7 @@ export default function Login({ onNavigate }) {
 
       setIsLoading(false);
       toast.success('Berhasil masuk ke SiKEPo!', 3000);
-      onNavigate('/dashboard', { replace: true });
+      onNavigate(getRedirectTarget(), { replace: true });
     } catch (err) {
       setIsLoading(false);
       const msg = err.message || 'Gagal login. Periksa email, password, dan reCAPTCHA.';
