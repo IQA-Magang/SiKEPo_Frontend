@@ -7,6 +7,7 @@ import Captcha from '../../shared/components/Captcha.jsx';
 import { authApi, getToken } from '../../shared/services/api.js';
 import { useToast } from '../../app/providers/ToastContext.jsx';
 import { LoadingOverlay } from '../../shared/components/ui/LoadingState.jsx';
+import { getSafeReturnPath } from '../../app/router/Router.jsx';
 
 export default function Login({ onNavigate }) {
   const [emailOrNip, setEmailOrNip] = useState('');
@@ -79,7 +80,7 @@ export default function Login({ onNavigate }) {
 
       setIsLoading(false);
       toast.success('Berhasil masuk ke SiKEPo!', 3000);
-      onNavigate('/dashboard', { replace: true });
+      onNavigate(getSafeReturnPath('/dashboard'), { replace: true });
     } catch (err) {
       setIsLoading(false);
       const msg = err.message || 'Gagal login. Periksa email, password, dan reCAPTCHA.';

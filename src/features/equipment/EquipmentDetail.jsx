@@ -10,6 +10,7 @@ import {
   Printer,
   Hand,
   RefreshCw,
+  Activity,
 } from "lucide-react";
 import {
   fetchBlobWithAuth,
@@ -30,6 +31,8 @@ import {
   STATUS_BADGE_CLASS,
   API_BASE,
 } from "../../shared/services/api.js";
+import EquipmentUsageModal from "./EquipmentUsageModal.jsx";
+import EquipmentUsageHistory from "./EquipmentUsageHistory.jsx";
 import {
   ACCESS,
   ACTIONS,
@@ -174,6 +177,8 @@ export default function EquipmentDetail({
   const [logbookData, setLogbookData] = useState([]);
   const [logbookLoading, setLogbookLoading] = useState(false);
   const [logbookError, setLogbookError] = useState("");
+  const [usageModalOpen, setUsageModalOpen] = useState(false);
+  const [usageRefreshKey, setUsageRefreshKey] = useState(0);
   const [periodicLogData, setPeriodicLogData] = useState([]);
   const [activeDetailSection, setActiveDetailSection] =
     useState(initialSection);
@@ -225,6 +230,22 @@ export default function EquipmentDetail({
     loadData();
   }, [equipmentId]);
 
+  useEffect(() => {
+    if (loading || !peralatan) return;
+
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("intent") !== "use") return;
+
+    setUsageModalOpen(true);
+    url.searchParams.delete("intent");
+    const query = url.searchParams.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${query ? `?${query}` : ""}${url.hash}`,
+    );
+  }, [equipmentId, loading, peralatan]);
+
   async function fetchLogbook(peralatanId, jenis) {
     setLogbookLoading(true);
     setLogbookError("");
@@ -248,7 +269,7 @@ export default function EquipmentDetail({
     if (
       !equipmentId ||
       selectedLogType === "verifikasi" ||
-      ["kalibrasi", "verifikasi_fungsi"].includes(selectedLogType)
+      ["kalibrasi", "verifikasi_fungsi", "penggunaan"].includes(selectedLogType)
     ) {
       setLogbookData([]);
       setLogbookError("");
@@ -713,6 +734,8 @@ export default function EquipmentDetail({
   const activeLogEntries =
     selectedLogType === "verifikasi"
       ? verificationHistory
+      : selectedLogType === "penggunaan"
+        ? []
       : ["kalibrasi", "verifikasi_fungsi"].includes(selectedLogType)
         ? periodicLogData
         : logbookData;
@@ -788,6 +811,8 @@ export default function EquipmentDetail({
   const displayedLogEntries =
     selectedLogType === "verifikasi"
       ? verificationLogGroups.map((group) => group.logs[0])
+      : selectedLogType === "penggunaan"
+        ? []
       : ["kalibrasi", "verifikasi_fungsi"].includes(selectedLogType)
         ? filteredPeriodicLogData
         : loanLogGroups.map((group) => group.logs[0]);
@@ -967,6 +992,15 @@ export default function EquipmentDetail({
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setUsageModalOpen(true)}
+            disabled={peralatan.status_alat !== "Aktif"}
+            title={peralatan.status_alat !== "Aktif" ? "Hanya peralatan berstatus Aktif yang dapat digunakan." : "Catat penggunaan peralatan"}
+          >
+            <Activity size={14} /> Gunakan
+          </button>
           {canBorrowNow && (
             <div
               style={{
@@ -1025,6 +1059,15 @@ export default function EquipmentDetail({
           )}
         </div>
       </div>
+
+      <EquipmentUsageModal
+        equipment={peralatan}
+        defaultLocation={room?.nama_ruangan || room?.nama || ""}
+        canUse={peralatan.status_alat === "Aktif"}
+        isOpen={usageModalOpen}
+        onClose={() => setUsageModalOpen(false)}
+        onSuccess={() => setUsageRefreshKey((current) => current + 1)}
+      />
 
       <div className="equipment-detail-layout">
         <nav
@@ -1109,18 +1152,20 @@ export default function EquipmentDetail({
                       </option>
                     ))}
                   </select>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={handlePrintAllEquipmentLogs}
-                    disabled={displayedLogEntries.length === 0}
-                  >
-                    <Printer size={14} /> Cetak semua log yang tampil
-                  </button>
+                  {selectedLogType !== "penggunaan" && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handlePrintAllEquipmentLogs}
+                      disabled={displayedLogEntries.length === 0}
+                    >
+                      <Printer size={14} /> Cetak semua log yang tampil
+                    </button>
+                  )}
                 </div>
               </div>
 
-              <div
+              {selectedLogType !== "penggunaan" && <div
                 style={{
                   display: "grid",
                   gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
@@ -1158,9 +1203,14 @@ export default function EquipmentDetail({
                     <option value="year">Tahun ini</option>
                   </select>
                 </label>
-              </div>
+              </div>}
 
-              {selectedLogType === "verifikasi" ? (
+              {selectedLogType === "penggunaan" ? (
+                <EquipmentUsageHistory
+                  equipmentId={canonicalEquipmentId}
+                  refreshKey={usageRefreshKey}
+                />
+              ) : selectedLogType === "verifikasi" ? (
                 <>
                   {(verificationLogError || reviewLogError) && (
                     <p

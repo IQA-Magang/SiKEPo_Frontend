@@ -349,7 +349,7 @@ export default function QRScannerModal({
     stopCamera();
     setTimeout(() => {
       onClose();
-      onNavigate(`/peralatan/detail/${id}`);
+      onNavigate(`/peralatan/detail/${id}?intent=use`);
     }, 600);
   }
 

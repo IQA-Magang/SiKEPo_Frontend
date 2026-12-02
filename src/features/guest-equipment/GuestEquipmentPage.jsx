@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, CircleAlert, Package, ShieldCheck } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowUpRight, CircleAlert, Package, ShieldCheck } from 'lucide-react';
 import { formatPhotoUrl, getToken, peralatanApi } from '../../shared/services/api.js';
 import { Button, Card, Badge } from '../../shared/components/ui/index.js';
 import './guest-equipment.css';
@@ -64,9 +64,20 @@ export default function GuestEquipmentPage({ equipmentNumber, onNavigate }) {
 
   useEffect(() => {
     if (hasToken && peralatan?.id) {
-      onNavigate?.(`/peralatan/detail/${peralatan.id}`);
+      onNavigate?.(`/peralatan/detail/${peralatan.id}?intent=use`);
     }
   }, [hasToken, onNavigate, peralatan]);
+
+  const handleUseEquipment = () => {
+    if (!peralatan?.id || peralatan.status_alat !== 'Aktif') return;
+
+    const detailPath = `/peralatan/detail/${peralatan.id}?intent=use`;
+    onNavigate?.(
+      hasToken
+        ? detailPath
+        : `/login?returnTo=${encodeURIComponent(detailPath)}`,
+    );
+  };
 
   if (loading) {
     return (
@@ -184,6 +195,16 @@ export default function GuestEquipmentPage({ equipmentNumber, onNavigate }) {
 
           <footer className="guest-page-footer">
             <span>Informasi aset laboratorium</span>
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Activity size={16} />}
+              disabled={peralatan.status_alat !== 'Aktif'}
+              title={peralatan.status_alat !== 'Aktif' ? 'Hanya peralatan berstatus Aktif yang dapat digunakan.' : undefined}
+              onClick={handleUseEquipment}
+            >
+              Gunakan
+            </Button>
             <Button
               variant="secondary"
               size="sm"

@@ -741,6 +741,30 @@ export const logbookApi = {
   },
 };
 
+export const penggunaanApi = {
+  create: (peralatanId, body) =>
+    fetchWithAuth(`/api/peralatan/${peralatanId}/penggunaan`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getHistory: (peralatanId, params = {}) => {
+    const query = new URLSearchParams();
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    query.set('page', String(params.page || 1));
+    query.set('limit', String(params.limit || 20));
+    return fetchWithAuth(`/api/peralatan/${peralatanId}/penggunaan?${query}`);
+  },
+  getFrequency: (peralatanId, params = {}) => {
+    const query = new URLSearchParams();
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    const queryString = query.toString();
+    const suffix = queryString ? `?${queryString}` : '';
+    return fetchWithAuth(`/api/peralatan/${peralatanId}/penggunaan/frekuensi${suffix}`);
+  },
+};
+
 // =============================================================
 // PEMINJAMAN PERALATAN — /api/peminjaman
 // GET /          → { success, data: Peminjaman[] }

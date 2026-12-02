@@ -32,7 +32,32 @@ export function getSafeReturnPath(fallback) {
     '/verifikasi',
   ]);
 
-  return allowedPaths.has(returnPath) ? returnPath : fallback;
+  if (!returnPath) return fallback;
+
+  let destination;
+  try {
+    destination = new URL(returnPath, window.location.origin);
+  } catch {
+    return fallback;
+  }
+
+  if (destination.origin !== window.location.origin || destination.hash) {
+    return fallback;
+  }
+
+  if (allowedPaths.has(destination.pathname) && !destination.search) {
+    return destination.pathname;
+  }
+
+  if (/^\/peralatan\/detail\/[1-9]\d*$/.test(destination.pathname)) {
+    const params = Array.from(destination.searchParams.entries());
+    if (params.length === 0) return destination.pathname;
+    if (params.length === 1 && params[0][0] === 'intent' && params[0][1] === 'use') {
+      return `${destination.pathname}?intent=use`;
+    }
+  }
+
+  return fallback;
 }
 
 // ------------------------------------------------------------------
