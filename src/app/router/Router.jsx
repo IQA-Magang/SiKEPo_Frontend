@@ -23,7 +23,10 @@ export function getHashPath() {
 }
 
 export function getSafeReturnPath(fallback) {
-  const returnPath = new URLSearchParams(window.location.search).get('returnTo');
+  const searchParams = new URLSearchParams(window.location.search);
+  const returnPath = searchParams.get('returnTo')
+    || searchParams.get('redirect')
+    || searchParams.get('returnUrl');
   const allowedPaths = new Set([
     '/dashboard',
     '/peralatan',
@@ -69,6 +72,22 @@ function matchPath(pattern, pathname) {
 
   const patternParts = pattern.split('/').filter(Boolean);
   const pathParts = pathname.split('/').filter(Boolean);
+
+  if (patternParts[patternParts.length - 1] === '*') {
+    const prefixParts = patternParts.slice(0, -1);
+    if (pathParts.length < prefixParts.length) return { matched: false, params: {} };
+    const params = {};
+    for (let i = 0; i < prefixParts.length; i++) {
+      const p = prefixParts[i];
+      if (p.startsWith(':')) {
+        params[p.slice(1)] = decodeURIComponent(pathParts[i]);
+      } else if (p !== pathParts[i]) {
+        return { matched: false, params: {} };
+      }
+    }
+    params['*'] = pathParts.slice(prefixParts.length).map(decodeURIComponent).join('/');
+    return { matched: true, params };
+  }
 
   if (patternParts.length !== pathParts.length) return { matched: false, params: {} };
 

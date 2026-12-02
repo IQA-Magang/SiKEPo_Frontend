@@ -167,10 +167,10 @@ export default function GuestEquipmentPage({ equipmentNumber, onNavigate }) {
                   peralatan.status_alat === 'Aktif'
                     ? 'success'
                     : peralatan.status_alat === 'Dalam Kalibrasi'
-                    ? 'warning'
-                    : peralatan.status_alat === 'Rusak'
-                    ? 'danger'
-                    : 'neutral'
+                      ? 'warning'
+                      : peralatan.status_alat === 'Rusak'
+                        ? 'danger'
+                        : 'neutral'
                 }
                 className="guest-status-pill"
               >
@@ -209,7 +209,12 @@ export default function GuestEquipmentPage({ equipmentNumber, onNavigate }) {
               variant="secondary"
               size="sm"
               icon={<ArrowUpRight size={16} />}
-              onClick={() => onNavigate?.('/login')}
+              onClick={() => {
+                const target = peralatan?.id
+                  ? `/peralatan/detail/${peralatan.id}`
+                  : `/guest/peralatan/${encodeURIComponent(equipmentNumber)}`;
+                onNavigate?.(`/login?redirect=${encodeURIComponent(target)}`);
+              }}
             >
               Masuk ke SiKEPo
             </Button>

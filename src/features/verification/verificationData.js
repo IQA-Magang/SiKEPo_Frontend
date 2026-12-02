@@ -103,6 +103,14 @@ export function getEquipmentFirmwareVersion(equipment) {
   ).trim();
 }
 
+export function getEquipmentAcuanKriteria(equipment) {
+  return String(
+    equipment?.detail?.acuan_kriteria ||
+      equipment?.acuan_kriteria ||
+      "",
+  ).trim();
+}
+
 export function getApplicableRequirements(equipment, requirements) {
   const applicableRequirements = isMetrologyApplicable(equipment)
     ? requirements

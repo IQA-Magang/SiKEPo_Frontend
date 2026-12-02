@@ -55,9 +55,10 @@ function VerificationRoute() {
 }
 
 function GuestEquipmentRoute() {
-  const { nomor_aset } = useParams();
+  const params = useParams();
+  const nomorAset = params['*'] || params.nomor_aset || '';
   const navigate = useNavigate();
-  return <GuestEquipmentPage equipmentNumber={nomor_aset || ''} onNavigate={navigate} />;
+  return <GuestEquipmentPage equipmentNumber={nomorAset} onNavigate={navigate} />;
 }
 
 function EquipmentLifecycleRoute({ lifecycle, returnPath }) {
@@ -194,6 +195,15 @@ function AppShell({ children }) {
   );
 }
 
+function getLoginRedirectTarget() {
+  const params = new URLSearchParams(window.location.search);
+  const target = params.get('redirect') || params.get('returnUrl');
+  if (target && target.startsWith('/') && !target.startsWith('//')) {
+    return target;
+  }
+  return '/dashboard';
+}
+
 // Route Switcher
 function AppContent() {
   const { pathname } = useLocation();
@@ -211,7 +221,7 @@ function AppContent() {
   // Login page rendered without AppShell
   if (pathname === '/login') {
     if (token) {
-      return <Navigate to="/dashboard" />;
+      return <Navigate to={getLoginRedirectTarget()} />;
     }
     return (
       <Suspense fallback={<PageLoading />}>
@@ -225,7 +235,7 @@ function AppContent() {
       <Suspense fallback={<PageLoading />}>
         <Routes fallback={<NotFound />}>
           <Route
-            path="/guest/peralatan/:nomor_aset"
+            path="/guest/peralatan/*"
             element={<GuestEquipmentRoute />}
           />
         </Routes>

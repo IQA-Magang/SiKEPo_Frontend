@@ -23,7 +23,7 @@ export default function Login({ onNavigate }) {
 
   useEffect(() => {
     if (getToken()) {
-      onNavigate('/dashboard', { replace: true });
+      onNavigate(getSafeReturnPath('/dashboard'), { replace: true });
     }
   }, [onNavigate]);
 

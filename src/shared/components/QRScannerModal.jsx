@@ -216,6 +216,19 @@ export default function QRScannerModal({
     return null;
   }
 
+  function extractGuestAssetNumber(rawStr) {
+    const clean = String(rawStr || '').trim();
+    const guestUrlMatch = clean.match(/\/guest\/peralatan\/([^?#]+)/i);
+    if (guestUrlMatch && guestUrlMatch[1]) {
+      try {
+        return decodeURIComponent(guestUrlMatch[1]).trim();
+      } catch {
+        return guestUrlMatch[1].trim();
+      }
+    }
+    return clean;
+  }
+
   // Handle manual input search
   async function handleManualSubmit(e) {
     e.preventDefault();
@@ -226,7 +239,8 @@ export default function QRScannerModal({
     try {
       const token = getToken();
       if (!token) {
-        const guestData = await peralatanApi.getByAssetNumber(manualInput.trim());
+        const assetQuery = extractGuestAssetNumber(manualInput);
+        const guestData = await peralatanApi.getByAssetNumber(assetQuery);
         const guestItem = guestData?.data?.peralatan || guestData?.data || guestData;
         if (!guestItem?.nomor_aset) {
           throw new Error(`Peralatan dengan nomor aset "${manualInput.trim()}" tidak ditemukan.`);
@@ -256,7 +270,8 @@ export default function QRScannerModal({
 
     try {
       if (!token) {
-        const guestData = await peralatanApi.getByAssetNumber(rawValue.trim());
+        const assetQuery = extractGuestAssetNumber(rawValue);
+        const guestData = await peralatanApi.getByAssetNumber(assetQuery);
         const guestItem = guestData?.data?.peralatan || guestData?.data || guestData;
         if (!guestItem?.nomor_aset) {
           throw new Error(`QR "${rawValue}" tidak cocok dengan nomor aset yang tersedia untuk guest.`);

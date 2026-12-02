@@ -9,13 +9,23 @@ export const EQUIPMENT_CREATE_STEPS = [
 export function getEquipmentStepValidationError(form, step, photoFile, documentCount) {
   if (step === 0) {
     if (!form.nama_peralatan.trim()) return 'Nama peralatan wajib diisi.';
+    const customNomorAset = String(form.nomor_aset || '').trim();
+    if (customNomorAset) {
+      if (customNomorAset.length > 50) {
+        return 'Nomor aset maksimal 50 karakter.';
+      }
+      if (!/^\d+\/[A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+)*$/.test(customNomorAset)) {
+        return 'Format nomor aset harus Angka/Lab (contoh: 001/IQA atau 001/TTH).';
+      }
+    }
     if (!photoFile) return 'Foto peralatan wajib diunggah.';
     if (!form.kategori_id) return 'Kategori peralatan wajib dipilih.';
     const requiredFields = [
       ['merek', 'Merek / Pabrikan wajib diisi.'],
       ['tipe_model', 'Tipe / Model wajib diisi.'],
       ['nomor_seri', 'Nomor Seri (Serial Number) wajib diisi.'],
-      ['peranti_lunak_versi', 'Perangkat Lunak / Firmware wajib diisi.'],
+      ['peranti_lunak_versi', 'Perangkat Lunak / Firmware wajib diisi (isi "-" jika tidak ada).'],
+      ['acuan_kriteria', 'Acuan Instruksi Kerja / Test Prosedur / Manual Book wajib diisi (isi "-" jika tidak ada).'],
       ['keterangan', 'Keterangan tambahan wajib diisi.'],
     ];
     for (const [field, message] of requiredFields) {
@@ -83,11 +93,16 @@ export function getEquipmentStepValidationError(form, step, photoFile, documentC
             if (!/\.pdf$/i.test(file.name) || file.type && file.type !== 'application/pdf') {
               return 'Sertifikat kalibrasi harus berupa PDF.';
             }
-            if (file.size <= 0 || file.size > 15 * 1024 * 1024) {
-              return 'Ukuran PDF sertifikat harus lebih dari 0 dan maksimal 15 MB.';
+            if (file.size <= 0 || file.size > 10 * 1024 * 1024) {
+              return 'Ukuran PDF sertifikat harus lebih dari 0 dan maksimal 10 MB.';
             }
-          } else if (!String(form[field] || '').trim()) {
-            return message;
+          } else {
+            let val = String(form[field] || '').trim();
+            if (form.metode_kalibrasi === 'Internal') {
+              if (field === 'lab_kalibrasi' && !val) val = 'TTH';
+              if (field === 'diterbitkan_oleh' && !val) val = 'TTH';
+            }
+            if (!val) return message;
           }
         }
         if (Number(form.interval_bulan) <= 0) return 'Interval kalibrasi harus lebih dari 0 bulan.';
@@ -112,8 +127,8 @@ export function getEquipmentStepValidationError(form, step, photoFile, documentC
             if (!/\.pdf$/i.test(file.name) || file.type && file.type !== 'application/pdf') {
               return 'Dokumen laporan verifikasi harus berupa PDF.';
             }
-            if (file.size <= 0 || file.size > 15 * 1024 * 1024) {
-              return 'Ukuran PDF laporan harus lebih dari 0 dan maksimal 15 MB.';
+            if (file.size <= 0 || file.size > 10 * 1024 * 1024) {
+              return 'Ukuran PDF laporan harus lebih dari 0 dan maksimal 10 MB.';
             }
           } else if (!String(form[field] || '').trim()) {
             return message;
@@ -126,8 +141,8 @@ export function getEquipmentStepValidationError(form, step, photoFile, documentC
     }
   }
 
-  if (step === 3 && documentCount < 2) {
-    return 'Minimal dua (2) file dokumen peralatan wajib diunggah.';
+  if (step === 3 && documentCount < 1) {
+    return 'Minimal satu (1) file dokumen peralatan wajib diunggah.';
   }
 
   return '';
@@ -199,6 +214,7 @@ export function buildEquipmentPayload(form) {
   }
 
   return {
+    nomor_aset: String(form.nomor_aset || '').trim(),
     nama_peralatan: form.nama_peralatan,
     kategori_id: categoryId,
     kategori_peralatan_id: categoryId,
@@ -208,6 +224,7 @@ export function buildEquipmentPayload(form) {
     tipe_model: form.tipe_model,
     nomor_seri: form.nomor_seri,
     peranti_lunak_versi: form.peranti_lunak_versi,
+    acuan_kriteria: String(form.acuan_kriteria || '').trim(),
     keterangan: form.keterangan,
     status_alat: 'Karantina',
     detail,

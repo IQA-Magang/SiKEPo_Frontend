@@ -20,6 +20,7 @@ import {
   CHECK_LABELS,
   getActivityLabel,
   getApplicableRequirements,
+  getEquipmentAcuanKriteria,
   getEquipmentFirmwareVersion,
   getEquipmentKeterangan,
 } from "../verificationData.js";
@@ -79,6 +80,16 @@ export default function VerificationDetailsModal({
     previousFirmwareVersion &&
     updatedFirmwareVersion &&
     previousFirmwareVersion !== updatedFirmwareVersion;
+  const previousAcuanKriteria = String(
+    notes?.acuan_kriteria_tercatat ||
+      getEquipmentAcuanKriteria(selected?.peralatan) ||
+      "",
+  ).trim();
+  const updatedAcuanKriteria = String(notes?.acuan_kriteria || "").trim();
+  const acuanWasUpdated =
+    previousAcuanKriteria &&
+    updatedAcuanKriteria &&
+    previousAcuanKriteria !== updatedAcuanKriteria;
   const applicableRequirements = getApplicableRequirements(
     selected?.peralatan,
     ACTIVITY_REQUIREMENTS[selected?.kode_aktivitas] || {},
@@ -212,6 +223,46 @@ export default function VerificationDetailsModal({
                           Versi firmware diubah dari{" "}
                           <strong>{previousFirmwareVersion}</strong> menjadi{" "}
                           <strong>{updatedFirmwareVersion}</strong>.
+                        </p>
+                      </div>
+                    </section>
+                  )}
+
+                {canApprove &&
+                  selected.status === "Diajukan" &&
+                  acuanWasUpdated && (
+                    <section
+                      role="status"
+                      aria-label="Pemberitahuan perubahan acuan dokumen"
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: "var(--sp-3)",
+                        marginBottom: "var(--sp-4)",
+                        padding: "var(--sp-3)",
+                        background: "#fff7ed",
+                        border: "1px solid #fed7aa",
+                        borderRadius: "var(--radius-md)",
+                        color: "#9a3412",
+                      }}
+                    >
+                      <RefreshCw
+                        size={18}
+                        aria-hidden="true"
+                        style={{ flexShrink: 0, marginTop: 2 }}
+                      />
+                      <div>
+                        <strong>Perubahan acuan IK / TP / Manual Book terdeteksi</strong>
+                        <p
+                          style={{
+                            margin: "4px 0 0",
+                            fontSize: "var(--text-xs)",
+                            color: "#7c2d12",
+                          }}
+                        >
+                          Acuan diubah dari{" "}
+                          <strong>{previousAcuanKriteria}</strong> menjadi{" "}
+                          <strong>{updatedAcuanKriteria}</strong>.
                         </p>
                       </div>
                     </section>

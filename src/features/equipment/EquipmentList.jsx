@@ -55,6 +55,7 @@ export default function EquipmentList({
   const [bulkUploadError, setBulkUploadError] = useState("");
   const [bulkResult, setBulkResult] = useState(null);
   const [bulkInputKey, setBulkInputKey] = useState(0);
+  const [bulkDragOver, setBulkDragOver] = useState(false);
   const hariIni = new Date();
   const hariIniStr = `${hariIni.getFullYear()}-${String(hariIni.getMonth() + 1).padStart(2, "0")}-${String(hariIni.getDate()).padStart(2, "0")}`;
   const jadwalPerAlat = new Map();
@@ -184,6 +185,33 @@ export default function EquipmentList({
     }
     setBulkAttachments((files) => [...files, ...selected]);
     setBulkUploadError("");
+  }
+
+  function handleBulkDrop(e) {
+    e.preventDefault();
+    setBulkDragOver(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length === 0) return;
+
+    const xlsxFile = files.find((f) => f.name.toLowerCase().endsWith(".xlsx"));
+    if (xlsxFile) {
+      if (xlsxFile.size > 10 * 1024 * 1024) {
+        setBulkUploadError("Ukuran file Excel maksimal 10 MB.");
+        return;
+      }
+      setBulkWorkbook(xlsxFile);
+      setBulkUploadError("");
+      setBulkResult(null);
+    }
+
+    const otherFiles = files.filter((f) => f !== xlsxFile);
+    if (otherFiles.length > 0) {
+      setBulkAttachments((prev) => {
+        const existingNames = new Set(prev.map((f) => f.name.toLowerCase()));
+        const newFiles = otherFiles.filter((f) => !existingNames.has(f.name.toLowerCase()));
+        return [...prev, ...newFiles];
+      });
+    }
   }
 
   // Filter
@@ -634,7 +662,22 @@ export default function EquipmentList({
             </button>
           </div>
 
-          <form onSubmit={submitBulkUpload} style={{ display: "grid", gap: "var(--sp-3)", marginTop: "var(--sp-3)" }}>
+          <form
+            onSubmit={submitBulkUpload}
+            onDragOver={(e) => { e.preventDefault(); setBulkDragOver(true); }}
+            onDragLeave={() => setBulkDragOver(false)}
+            onDrop={handleBulkDrop}
+            style={{
+              display: "grid",
+              gap: "var(--sp-3)",
+              marginTop: "var(--sp-3)",
+              padding: "var(--sp-3)",
+              borderRadius: "var(--radius-lg)",
+              border: bulkDragOver ? "2px dashed var(--clr-primary-500)" : "1px solid transparent",
+              background: bulkDragOver ? "var(--clr-primary-50, #fef2f2)" : "transparent",
+              transition: "all var(--duration-fast)",
+            }}
+          >
             <label style={{ display: "grid", gap: "var(--sp-1)" }}>
               <span>File workbook (.xlsx) <strong aria-hidden="true">*</strong></span>
               <input

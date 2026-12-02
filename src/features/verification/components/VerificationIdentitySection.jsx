@@ -1,7 +1,8 @@
 import { FileCheck } from "lucide-react";
-import { getActivityLabel } from "../verificationData.js";
+import { getActivityLabel, getEquipmentAcuanKriteria } from "../verificationData.js";
 
 export default function VerificationIdentitySection({equipmentInfo, form, setForm, role}) {
+  const registeredAcuanKriteria = getEquipmentAcuanKriteria(equipmentInfo);
   return (
     <>
           {/* A. Identitas Alat Ukur dan Kegiatan */}
@@ -96,7 +97,7 @@ export default function VerificationIdentitySection({equipmentInfo, form, setFor
                 </label>
                 <input
                   className="form-input"
-                  placeholder="Isi nomor dokumen acuan (contoh: TLKM/IK/LAB/XXX)"
+                  placeholder='Isi nomor dokumen acuan (contoh: TLKM/IK/LAB/XXX atau "-" jika tidak ada)'
                   value={form.acuan_kriteria}
                   onChange={(e) =>
                     setForm({ ...form, acuan_kriteria: e.target.value })
@@ -111,9 +112,22 @@ export default function VerificationIdentitySection({equipmentInfo, form, setFor
                     fontSize: "var(--text-xs)",
                   }}
                 >
-                  Gunakan nomor Instruksi Kerja, Test Prosedur, atau Manual
-                  Book sesuai format dokumen laboratorium.
+                  Terisi otomatis dari data peralatan dan dapat diubah jika berbeda. Isi &quot;-&quot; jika tidak ada.
                 </small>
+                {registeredAcuanKriteria &&
+                  form.acuan_kriteria.trim() &&
+                  form.acuan_kriteria.trim() !== registeredAcuanKriteria && (
+                    <small
+                      style={{
+                        display: "block",
+                        marginTop: 6,
+                        color: "#b45309",
+                        fontSize: "var(--text-xs)",
+                      }}
+                    >
+                      Acuan berbeda dari data peralatan. Perubahan akan memperbarui data peralatan saat disetujui.
+                    </small>
+                  )}
               </div>
             </div>
           </div>

@@ -12,6 +12,7 @@ import {
   ACTIVITY_REQUIREMENTS,
   CHECKS,
   getApplicableRequirements,
+  getEquipmentAcuanKriteria,
   getEquipmentFirmwareVersion,
   getEquipmentInspectionMethod,
   isEquipmentInUserLab,
@@ -546,6 +547,9 @@ export default function useVerificationManagement({
             firmware_versi_aktual:
               getEquipmentFirmwareVersion(equipmentWithDetails) ||
               previous.firmware_versi_aktual,
+            acuan_kriteria:
+              getEquipmentAcuanKriteria(equipmentWithDetails) ||
+              previous.acuan_kriteria,
             hasil_verifikasi: nextResults,
           };
         });

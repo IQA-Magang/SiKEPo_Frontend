@@ -20,6 +20,7 @@ import {
   CHECKS,
   CHECK_LABELS,
   emptyForm,
+  getEquipmentAcuanKriteria,
   getEquipmentFirmwareVersion,
   getEquipmentInspectionMethod,
   getApplicableRequirements,
@@ -174,6 +175,12 @@ export default function VerificationManagement({
 
     const inspectionMethod = getEquipmentInspectionMethod(equipmentInfo);
     const inspectionDocument = form.dokumen_pemeriksaan;
+    if (!form.acuan_kriteria.trim()) {
+      error(
+        'Acuan Instruksi Kerja / Test Prosedur / Manual Book wajib diisi (isi "-" jika tidak ada).',
+      );
+      return;
+    }
     if (
       inspectionMethod === "kalibrasi" &&
       (!form.tanggal_kalibrasi ||
@@ -320,7 +327,8 @@ export default function VerificationManagement({
       const catatanTerstruktur = JSON.stringify({
         format: "TLKM13/F/003-v05",
         catatan_pic: form.catatan,
-        acuan_kriteria: form.acuan_kriteria,
+        acuan_kriteria: form.acuan_kriteria.trim(),
+        acuan_kriteria_tercatat: getEquipmentAcuanKriteria(equipmentInfo),
         jenis_pemeriksaan: inspectionMethod,
         firmware: {
           versi_tercatat: getEquipmentFirmwareVersion(equipmentInfo),
