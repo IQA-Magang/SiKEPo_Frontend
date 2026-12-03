@@ -1075,7 +1075,7 @@ export default function EquipmentDetail({
             className="btn btn-primary btn-sm"
             onClick={() => setUsageModalOpen(true)}
             disabled={!canUseEquipment}
-            title={!canUseEquipment ? "Penggunaan hanya diizinkan untuk status Aktif, Karantina, atau Dipinjam." : "Catat penggunaan peralatan"}
+            title={!canUseEquipment ? "Penggunaan hanya diizinkan untuk status Aktif atau Dipinjam." : "Catat penggunaan peralatan"}
           >
             <Activity size={14} /> Gunakan
           </button>

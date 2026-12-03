@@ -1,4 +1,4 @@
-const USABLE_EQUIPMENT_STATUSES = new Set(['aktif', 'karantina', 'dipinjam']);
+const USABLE_EQUIPMENT_STATUSES = new Set(['aktif', 'dipinjam']);
 
 export function canUseEquipmentStatus(status) {
   return typeof status === 'string'
