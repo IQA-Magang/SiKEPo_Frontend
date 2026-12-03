@@ -71,7 +71,7 @@ export default function EquipmentUsageModal({
       return;
     }
     if (!canUse) {
-      setError('Peralatan hanya dapat digunakan saat berstatus Aktif.');
+      setError('Penggunaan hanya diizinkan untuk status Aktif, Karantina, atau Dipinjam.');
       return;
     }
 
@@ -141,7 +141,7 @@ export default function EquipmentUsageModal({
           <form className="equipment-usage-form" onSubmit={handleSubmit} noValidate>
             {!canUse && (
               <p className="equipment-usage-error" role="alert">
-                Peralatan hanya dapat digunakan saat berstatus Aktif.
+                Penggunaan hanya diizinkan untuk status Aktif, Karantina, atau Dipinjam.
               </p>
             )}
             <label htmlFor="equipment-usage-location">
