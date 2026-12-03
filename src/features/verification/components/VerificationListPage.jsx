@@ -356,6 +356,7 @@ export default function VerificationListPage({
     {
       key: "actions",
       header: "Aksi",
+      cellProps: () => ({ onClick: (event) => event.stopPropagation() }),
       render: (item) => (
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           {canApprove ? (
@@ -423,6 +424,7 @@ export default function VerificationListPage({
     {
       key: "actions",
       header: "Aksi",
+      cellProps: () => ({ onClick: (event) => event.stopPropagation() }),
       render: (item) => (
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Button
@@ -613,6 +615,7 @@ export default function VerificationListPage({
               setReviewActivityFilter("");
             }}
             busy={busy}
+            onNavigate={onNavigate}
           />
         )}
         {/* TAB 3: RIWAYAT VERIFIKASI (Disetujui / Ditolak) */}
@@ -633,6 +636,7 @@ export default function VerificationListPage({
               setHistoryActivityFilter("");
             }}
             busy={busy}
+            onNavigate={onNavigate}
           />
         )}
       </div>

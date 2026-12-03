@@ -2,6 +2,7 @@
 
 import {
   getEquipmentCategoryId,
+  getEquipmentId,
   getEquipmentLabId,
 } from "../../shared/services/api.js";
 
@@ -221,6 +222,33 @@ export function isEquipmentInUserLab(equipment, roomsById, userLabId) {
   const roomLabId = getEquipmentLabId(equipment, roomsById);
 
   return roomLabId != null && String(roomLabId) === String(userLabId);
+}
+
+export function createVerificationEquipmentRowProps(item, onNavigate) {
+  const equipment = item?.peralatan || item;
+  const equipmentId = getEquipmentId(equipment) ?? item?.id_peralatan ?? item?.peralatan_id;
+  if (!equipmentId || !onNavigate) return {};
+
+  const detailPath = `/peralatan/detail/${equipmentId}?returnTo=${encodeURIComponent("/verifikasi")}`;
+  const equipmentName =
+    item?.peralatan?.nama_peralatan ||
+    item?.nama_peralatan ||
+    `Peralatan ID ${equipmentId}`;
+
+  return {
+    className: "cursor-pointer",
+    onClick: () => onNavigate(detailPath),
+    onKeyDown: (event) => {
+      if (event.target !== event.currentTarget) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onNavigate(detailPath);
+      }
+    },
+    tabIndex: 0,
+    role: "link",
+    "aria-label": `Lihat detail ${equipmentName}`,
+  };
 }
 
 export const emptyForm = () => ({

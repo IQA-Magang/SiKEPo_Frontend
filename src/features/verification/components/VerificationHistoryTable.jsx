@@ -1,7 +1,11 @@
 import TableFilters from "../../../shared/components/ui/TableFilters.jsx";
 import PaginatedDataTable from "../../../shared/components/ui/PaginatedDataTable.jsx";
 import { RotateCcw } from "lucide-react";
-import { ACTIVITY_OPTIONS, getActivityLabel } from "../verificationData.js";
+import {
+  ACTIVITY_OPTIONS,
+  createVerificationEquipmentRowProps,
+  getActivityLabel,
+} from "../verificationData.js";
 
 export default function VerificationHistoryTable({
   items,
@@ -15,6 +19,7 @@ export default function VerificationHistoryTable({
   onActivityChange,
   onResetFilters,
   busy,
+  onNavigate,
 }) {
   return (
     <>
@@ -72,6 +77,7 @@ export default function VerificationHistoryTable({
           pagination={pagination}
           rowKey={(item) => item.id_verifikasi ?? item.id}
           wrapperClassName="table-borderless"
+          rowProps={(item) => createVerificationEquipmentRowProps(item, onNavigate)}
           emptyMessage={
             busy
               ? "Memuat data verifikasi..."
