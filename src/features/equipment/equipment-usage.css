@@ -92,7 +92,8 @@
   color: #dc2626;
 }
 
-.equipment-usage-form input {
+.equipment-usage-form input,
+.equipment-usage-form select {
   width: 100%;
   min-height: 42px;
   padding: 10px 12px;
@@ -103,7 +104,8 @@
   font: inherit;
 }
 
-.equipment-usage-form input:focus {
+.equipment-usage-form input:focus,
+.equipment-usage-form select:focus {
   border-color: var(--clr-primary-600, #dc2626);
   outline: 3px solid rgba(220, 38, 38, .12);
 }

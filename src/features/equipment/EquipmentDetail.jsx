@@ -1140,7 +1140,10 @@ export default function EquipmentDetail({
 
       <EquipmentUsageModal
         equipment={peralatan}
-        defaultLocation={room?.nama_ruangan || room?.nama || ""}
+        laboratories={references.labs}
+        rooms={references.rooms}
+        defaultLabId={labId ?? lab?.id ?? ""}
+        defaultRoomId={peralatan.ruangan_id ?? room?.id ?? ""}
         canUse={canUseEquipment}
         isOpen={usageModalOpen}
         onClose={() => setUsageModalOpen(false)}
