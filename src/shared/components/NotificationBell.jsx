@@ -107,6 +107,11 @@ export default function NotificationBell({ onNavigate }) {
       return '/peminjaman';
     }
 
+    // Notifikasi Peninjauan Peralatan (peninjauan_baru, _menunggu_review, _dikembalikan, _selesai)
+    if (type.startsWith('peninjauan')) {
+      return '/peralatan/dalam-peninjauan';
+    }
+
     // Notifikasi Verifikasi
     if (
       type === 'verification_submitted' ||

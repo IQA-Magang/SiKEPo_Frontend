@@ -750,6 +750,7 @@ export default function EquipmentDetail({
     perpindahan: "Log Perpindahan",
     penggunaan: "Log Penggunaan",
     pemeriksaan: "Log Pemeriksaan Berkala",
+    peninjauan: "Log Peninjauan",
   };
   const activeLogEntries =
     selectedLogType === "verifikasi"

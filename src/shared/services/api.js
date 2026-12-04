@@ -804,6 +804,36 @@ export const peminjamanApi = {
 };
 
 // =============================================================
+// PENINJAUAN PERALATAN — /api/peninjauan (TLKM13/IK/014)
+// GET /api/peninjauan     → { success, data: [ringkasan] } (termasuk baris BELUM_DIBUKA, id 0)
+// GET /api/peninjauan/:id → { success, data: detail }
+// POST/PUT (buka & per tahap) → { success, message, data: detail terbaru }
+// =============================================================
+const putPeninjauan = (id, path, body) =>
+  fetchWithAuth(`/api/peninjauan/${id}/${path}`, { method: 'PUT', body: JSON.stringify(body) });
+
+export const peninjauanApi = {
+  getAll: (params = {}) => {
+    const searchParams = new URLSearchParams();
+    if (params.status && params.status !== 'SEMUA') searchParams.append('status', params.status);
+    if (params.pemicu && params.pemicu !== 'SEMUA') searchParams.append('pemicu', params.pemicu);
+    if (params.q) searchParams.append('q', params.q);
+    const query = searchParams.toString() ? `?${searchParams.toString()}` : '';
+    return fetchWithAuth(`/api/peninjauan${query}`);
+  },
+  getById: (id) => fetchWithAuth(`/api/peninjauan/${id}`),
+  // Baris BELUM_DIBUKA: { peralatan_id, pemicu_kode?, pemicu_detail? }
+  buka: (body) =>
+    fetchWithAuth('/api/peninjauan/buka', { method: 'POST', body: JSON.stringify(body) }),
+  setBuktiKelayakan: (id, body) => putPeninjauan(id, 'bukti-kelayakan', body),
+  evaluasiDampak: (id, body) => putPeninjauan(id, 'evaluasi-dampak', body),
+  tindakanLaporan: (id, body) => putPeninjauan(id, 'tindakan-laporan', body),
+  sebabPenyimpangan: (id, body) => putPeninjauan(id, 'sebab-penyimpangan', body),
+  tindakLanjut: (id, body) => putPeninjauan(id, 'tindak-lanjut', body),
+  review: (id, body) => putPeninjauan(id, 'review', body),
+};
+
+// =============================================================
 // AKUN & TANDA TANGAN — /api/akun
 // GET    /api/akun/ttd → { status: 'success', data: { user_id, nama, ttd, updated_at } }
 // PUT    /api/akun/ttd → { status: 'success', message: '...', data: { user_id, ttd, updated_at } }
