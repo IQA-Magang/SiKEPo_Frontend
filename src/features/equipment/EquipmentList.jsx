@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  getCurrentUser,
   getEquipmentId,
   getEquipmentCategoryId,
   peralatanApi,
@@ -38,6 +39,9 @@ export default function EquipmentList({
   const { success, error: showError } = useToast();
   const canViewVerification = can(ACCESS.EQUIPMENT_ELIGIBILITY, ACTIONS.VIEW);
   const canRequestLoan = can(ACCESS.LOAN_REQUEST, ACTIONS.ADD);
+  const currentUser = getCurrentUser();
+  const currentUserLabId =
+    currentUser?.labs_id ?? currentUser?.lab_id ?? currentUser?.labs?.id;
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -479,6 +483,11 @@ export default function EquipmentList({
         const detailPath = `/peralatan/detail/${equipmentId}?returnTo=${encodeURIComponent(returnPath)}`;
         const verificationPath = `/verifikasi/${equipmentId}?returnTo=${encodeURIComponent(returnPath)}`;
         const out = isCurrentlyOut(equipment);
+        const equipmentLabId = getEquipmentLabId(equipment, roomsById);
+        const isSameLab =
+          currentUserLabId != null &&
+          equipmentLabId != null &&
+          String(currentUserLabId) === String(equipmentLabId);
         return (
           <div style={{ display: "flex", gap: "var(--sp-1)" }}>
             {lifecycleView !== "all" && canViewVerification && !approved && !rejected && (
@@ -509,6 +518,7 @@ export default function EquipmentList({
               </>
             )}
             {canRequestLoan &&
+              !isSameLab &&
               approved &&
               equipment.status_alat === "Aktif" && (
               <div

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, ArrowLeft, ArrowUpRight, CircleAlert, Package, ShieldCheck } from 'lucide-react';
 import { formatPhotoUrl, getToken, peralatanApi } from '../../shared/services/api.js';
 import { Button, Card, Badge } from '../../shared/components/ui/index.js';
+import { canUseEquipmentStatus } from '../equipment/equipmentUsageData.js';
 import './guest-equipment.css';
 
 export default function GuestEquipmentPage({ equipmentNumber, onNavigate }) {
@@ -11,6 +12,7 @@ export default function GuestEquipmentPage({ equipmentNumber, onNavigate }) {
   const [photoFailed, setPhotoFailed] = useState(false);
   const apiData = responseData?.data || responseData;
   const peralatan = apiData?.peralatan || apiData;
+  const canUse = canUseEquipmentStatus(peralatan?.status_alat);
   const guestEquipmentData = peralatan ? getGuestEquipmentDisplayData(peralatan) : null;
   const photoUrl = formatPhotoUrl(peralatan?.foto);
 
@@ -69,7 +71,7 @@ export default function GuestEquipmentPage({ equipmentNumber, onNavigate }) {
   }, [hasToken, onNavigate, peralatan]);
 
   const handleUseEquipment = () => {
-    if (!peralatan?.id || peralatan.status_alat !== 'Aktif') return;
+    if (!peralatan?.id || !canUse) return;
 
     const detailPath = `/peralatan/detail/${peralatan.id}?intent=use`;
     onNavigate?.(
@@ -199,8 +201,8 @@ export default function GuestEquipmentPage({ equipmentNumber, onNavigate }) {
               variant="primary"
               size="sm"
               icon={<Activity size={16} />}
-              disabled={peralatan.status_alat !== 'Aktif'}
-              title={peralatan.status_alat !== 'Aktif' ? 'Hanya peralatan berstatus Aktif yang dapat digunakan.' : undefined}
+              disabled={!canUse}
+              title={!canUse ? 'Penggunaan hanya diizinkan untuk status Aktif, Karantina, atau Dipinjam.' : undefined}
               onClick={handleUseEquipment}
             >
               Gunakan

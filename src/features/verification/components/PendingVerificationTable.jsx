@@ -2,7 +2,11 @@ import TableFilters from "../../../shared/components/ui/TableFilters.jsx";
 import PaginatedDataTable from "../../../shared/components/ui/PaginatedDataTable.jsx";
 import { RotateCcw } from "lucide-react";
 import { getEquipmentId } from "../../../shared/services/api.js";
-import { ACTIVITY_OPTIONS, getActivityLabel } from "../verificationData.js";
+import {
+  ACTIVITY_OPTIONS,
+  createVerificationEquipmentRowProps,
+  getActivityLabel,
+} from "../verificationData.js";
 
 export default function PendingVerificationTable({
   items,
@@ -75,24 +79,7 @@ export default function PendingVerificationTable({
           pagination={pagination}
           rowKey={(item) => getEquipmentId(item)}
           wrapperClassName="table-borderless"
-          rowProps={(item) => {
-            const equipmentId = getEquipmentId(item);
-            const detailPath = `/peralatan/detail/${equipmentId}?returnTo=${encodeURIComponent("/verifikasi")}`;
-            return {
-              className: "cursor-pointer",
-              onClick: () => onNavigate(detailPath),
-              onKeyDown: (event) => {
-                if (event.target !== event.currentTarget) return;
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  onNavigate(detailPath);
-                }
-              },
-              tabIndex: 0,
-              role: "link",
-              "aria-label": `Lihat detail ${item.nama_peralatan}`,
-            };
-          }}
+          rowProps={(item) => createVerificationEquipmentRowProps(item, onNavigate)}
           emptyMessage={
             busy
               ? "Memuat data peralatan..."

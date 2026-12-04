@@ -33,6 +33,7 @@ import {
 } from "../../shared/services/api.js";
 import EquipmentUsageModal from "./EquipmentUsageModal.jsx";
 import EquipmentUsageHistory from "./EquipmentUsageHistory.jsx";
+import { canUseEquipmentStatus } from "./equipmentUsageData.js";
 import {
   ACCESS,
   ACTIONS,
@@ -657,6 +658,7 @@ export default function EquipmentDetail({
   const isVerified = peralatan.status_verifikasi === "Disetujui";
   const isDoNotUse =
     String(peralatan.status_alat || "").trim().toLowerCase() === "do not use";
+  const canUseEquipment = canUseEquipmentStatus(peralatan.status_alat);
   const outRange = isCurrentlyOut();
   const canBorrowNow =
     canRequestLoan &&
@@ -1072,8 +1074,8 @@ export default function EquipmentDetail({
             type="button"
             className="btn btn-primary btn-sm"
             onClick={() => setUsageModalOpen(true)}
-            disabled={peralatan.status_alat !== "Aktif"}
-            title={peralatan.status_alat !== "Aktif" ? "Hanya peralatan berstatus Aktif yang dapat digunakan." : "Catat penggunaan peralatan"}
+            disabled={!canUseEquipment}
+            title={!canUseEquipment ? "Penggunaan hanya diizinkan untuk status Aktif atau Dipinjam." : "Catat penggunaan peralatan"}
           >
             <Activity size={14} /> Gunakan
           </button>
@@ -1138,8 +1140,11 @@ export default function EquipmentDetail({
 
       <EquipmentUsageModal
         equipment={peralatan}
-        defaultLocation={room?.nama_ruangan || room?.nama || ""}
-        canUse={peralatan.status_alat === "Aktif"}
+        laboratories={references.labs}
+        rooms={references.rooms}
+        defaultLabId={labId ?? lab?.id ?? ""}
+        defaultRoomId={peralatan.ruangan_id ?? room?.id ?? ""}
+        canUse={canUseEquipment}
         isOpen={usageModalOpen}
         onClose={() => setUsageModalOpen(false)}
         onSuccess={() => setUsageRefreshKey((current) => current + 1)}
