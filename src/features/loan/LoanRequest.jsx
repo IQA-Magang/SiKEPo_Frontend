@@ -631,7 +631,7 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
       ) : null}
 
       {/* Form Pengajuan Peminjaman */}
-      <form className="card card-padded" onSubmit={submitPermohonan}>
+      <form className="card card-padded loan-request-form" onSubmit={submitPermohonan}>
         {/* A. Identitas Peralatan — butir 8.1.a.1 */}
         <div style={{ marginBottom: 'var(--sp-6)' }}>
           <h3 style={{ fontSize: 'var(--text-base)', fontWeight: 'var(--fw-bold)', marginBottom: 'var(--sp-3)' }}>

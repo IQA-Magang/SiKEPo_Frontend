@@ -3815,7 +3815,12 @@ textarea:focus-visible {
 .verification-form .form-input[readonly],
 .verification-form .form-select:disabled,
 .verification-form .form-textarea:disabled,
-.verification-form .form-textarea[readonly] {
+.verification-form .form-textarea[readonly],
+.loan-request-form .form-input:disabled,
+.loan-request-form .form-input[readonly],
+.loan-request-form .form-select:disabled,
+.loan-request-form .form-textarea:disabled,
+.loan-request-form .form-textarea[readonly] {
   background-color: #e5e7eb;
   border-color: #9ca3af;
   color: #374151;
