@@ -1,3 +1,5 @@
+import { announceDataChange, topicFromEndpoint } from '../lib/liveSync.js';
+
 export const API_BASE = (import.meta.env.VITE_API_BASE || 'http://localhost:5000').replace(/\/+$/, '');
 
 const TOKEN_KEY = 'sikepo_token';
@@ -149,6 +151,12 @@ export async function fetchWithAuth(endpoint, options = {}) {
     throw err;
   }
 
+  // Perubahan data berhasil: beri tahu tab lain agar memuat ulang tanpa refresh manual
+  const method = String(options.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') {
+    announceDataChange(topicFromEndpoint(endpoint));
+  }
+
   return data;
 }
 
@@ -167,6 +175,7 @@ export async function fetchFormData(endpoint, formData) {
   if (!res.ok) {
     throw new Error(data?.message || `Upload gagal (${res.status})`);
   }
+  announceDataChange(topicFromEndpoint(endpoint));
   return data;
 }
 

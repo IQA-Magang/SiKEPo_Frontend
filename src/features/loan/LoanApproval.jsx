@@ -47,6 +47,7 @@ import WorkflowGuide from "../../shared/components/ui/WorkflowGuide.jsx";
 import TableFilters from "../../shared/components/ui/TableFilters.jsx";
 import Pagination, { usePagination } from "../../shared/components/ui/Pagination.jsx";
 import { useToast } from "../../app/providers/ToastContext.jsx";
+import { useLiveRefresh } from "../../shared/lib/liveSync.js";
 import {
   exportLoanF005Pdf,
   exportLoanF006Pdf,
@@ -1519,8 +1520,11 @@ export default function LoanApproval({ onNavigate }) {
   }, []);
 
   // Ambil daftar peminjaman dari Backend
-  const fetchLoans = async () => {
-    setIsLoansLoading(true);
+  // silent: muat ulang di latar belakang (tanpa indikator loading) untuk sinkron otomatis
+  const loansRequestSeq = useRef(0);
+  const fetchLoans = async ({ silent = false } = {}) => {
+    const seq = ++loansRequestSeq.current;
+    if (!silent) setIsLoansLoading(true);
     try {
       const params = {};
       if (roleFilter !== "SEMUA") {
@@ -1534,19 +1538,43 @@ export default function LoanApproval({ onNavigate }) {
         params.status = statusFilter;
       }
       const res = await peminjamanApi.getAll(params);
+      // Abaikan respons lama bila sudah ada permintaan yang lebih baru (mis. filter berganti)
+      if (seq !== loansRequestSeq.current) return;
       if (res?.success && Array.isArray(res.data)) {
         setLoans(res.data);
       }
     } catch (err) {
-      console.warn("Backend peminjaman offline/fallback:", err);
+      if (!silent) console.warn("Backend peminjaman offline/fallback:", err);
     } finally {
-      setIsLoansLoading(false);
+      if (!silent) setIsLoansLoading(false);
     }
   };
 
   useEffect(() => {
     fetchLoans();
   }, [roleFilter, statusFilter]);
+
+  // Sinkron otomatis antar role tanpa Ctrl+R: daftar dimuat ulang tiap 10 detik selama
+  // tab terlihat, saat tab aktif kembali, dan seketika saat tab lain mengubah data peminjaman.
+  // Modal detail yang sedang dibuka ikut diperbarui; form aksi tidak disentuh agar isian tidak hilang.
+  useLiveRefresh(
+    async () => {
+      fetchLoans({ silent: true });
+      const current = selectedLoan;
+      if (!current || modalMode !== "detail" || isNaN(Number(current.id))) return;
+      try {
+        const detailRes = await peminjamanApi.getById(current.id);
+        if (detailRes?.success && detailRes.data) {
+          setSelectedLoan((prev) =>
+            prev && String(prev.id) === String(current.id) ? detailRes.data : prev,
+          );
+        }
+      } catch {
+        // abaikan: dicoba lagi pada siklus berikutnya
+      }
+    },
+    { topics: ["peminjaman"], interval: 10000 },
+  );
 
   // Ambil Catatan Logbook Peralatan dari Backend
   async function fetchLogbook(peralatanId) {
