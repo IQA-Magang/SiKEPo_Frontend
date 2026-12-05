@@ -3388,7 +3388,7 @@ export default function LoanApproval({ onNavigate }) {
                                 isPengelola || isAdmin ? (
                                   <button
                                     type="button"
-                                    className="btn btn-warning btn-sm"
+                                    className="btn btn-sm"
                                     onClick={() =>
                                       handleOpenExtensionReview(loan)
                                     }
@@ -3402,8 +3402,8 @@ export default function LoanApproval({ onNavigate }) {
                                       height: "26px",
                                       whiteSpace: "nowrap",
                                       boxSizing: "border-box",
-                                      background: "#ea580c",
-                                      borderColor: "#c2410c",
+                                      background: "#f59e0b",
+                                      borderColor: "#d97706",
                                       color: "#ffffff",
                                       fontWeight: 600,
                                       boxShadow:
@@ -4009,8 +4009,8 @@ export default function LoanApproval({ onNavigate }) {
                                   display: "inline-flex",
                                   alignItems: "center",
                                   gap: 6,
-                                  background: "#ea580c",
-                                  borderColor: "#c2410c",
+                                  background: "#f59e0b",
+                                  borderColor: "#d97706",
                                   color: "#ffffff",
                                   fontWeight: 600,
                                   fontSize: "12px",
