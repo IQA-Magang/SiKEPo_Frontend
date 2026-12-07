@@ -960,7 +960,53 @@ export default function EquipmentDetail({
     });
   }
 
-  async function composeQrImageBlob(qrBlob, { nomorAset = "" } = {}) {
+  async function addPngPhysicalSize(blob, widthCm, heightCm) {
+    const buffer = await blob.arrayBuffer();
+    const source = new Uint8Array(buffer);
+    const sourceView = new DataView(buffer);
+    const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+    if (
+      source.length < 33 ||
+      !pngSignature.every((byte, index) => source[index] === byte) ||
+      sourceView.getUint32(8, false) !== 13 ||
+      String.fromCharCode(...source.subarray(12, 16)) !== "IHDR"
+    ) {
+      throw new Error("Format PNG QR Code tidak valid.");
+    }
+
+    const ihdrEnd = 8 + 12 + sourceView.getUint32(8, false);
+    const outputWidth = Math.round((widthCm / 2.54) * 600);
+    const outputHeight = Math.round((heightCm / 2.54) * 600);
+    const pixelsPerMeterX = Math.round(outputWidth / (widthCm / 100));
+    const pixelsPerMeterY = Math.round(outputHeight / (heightCm / 100));
+    const chunk = new Uint8Array(21);
+    const chunkView = new DataView(chunk.buffer);
+    chunkView.setUint32(0, 9, false);
+    chunk.set([112, 72, 89, 115], 4);
+    chunkView.setUint32(8, pixelsPerMeterX, false);
+    chunkView.setUint32(12, pixelsPerMeterY, false);
+    chunk[16] = 1;
+
+    let crc = 0xffffffff;
+    for (let index = 4; index < 17; index += 1) {
+      crc ^= chunk[index];
+      for (let bit = 0; bit < 8; bit += 1) {
+        crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+      }
+    }
+    chunkView.setUint32(17, (crc ^ 0xffffffff) >>> 0, false);
+
+    const output = new Uint8Array(source.length + chunk.length);
+    output.set(source.subarray(0, ihdrEnd));
+    output.set(chunk, ihdrEnd);
+    output.set(source.subarray(ihdrEnd), ihdrEnd + chunk.length);
+    return new Blob([output], { type: "image/png" });
+  }
+
+  async function composeQrImageBlob(
+    qrBlob,
+    { nomorAset = "", physicalSizeCm = null } = {},
+  ) {
     const label = String(nomorAset || "").trim();
     const sourceUrl = URL.createObjectURL(qrBlob);
     try {
@@ -970,103 +1016,176 @@ export default function EquipmentDetail({
       const qrSize = Math.max(qrImg.naturalWidth || qrImg.width || 256, 320);
       const padding = 16;
       const footerHeight = 42;
-      const outputScale = 2;
+      const footerGap = -32;
       const canvasWidth = qrSize + padding * 2;
-      const canvasHeight = padding + qrSize + footerHeight + 8;
+      const canvasHeight = padding + qrSize + footerGap + footerHeight;
+      const outputWidth = physicalSizeCm
+        ? Math.round((physicalSizeCm.width / 2.54) * 600)
+        : 0;
+      const outputHeight = physicalSizeCm
+        ? Math.round((physicalSizeCm.height / 2.54) * 600)
+        : 0;
 
       const canvas = document.createElement("canvas");
-      canvas.width = canvasWidth * outputScale;
-      canvas.height = canvasHeight * outputScale;
+      canvas.width = physicalSizeCm ? outputWidth : canvasWidth * 2;
+      canvas.height = physicalSizeCm ? outputHeight : canvasHeight * 2;
 
       const ctx = canvas.getContext("2d");
       if (!ctx) return qrBlob;
-      ctx.scale(outputScale, outputScale);
+      if (physicalSizeCm) {
+        const margin = Math.round(canvas.height * 0.04);
+        const qrSide = canvas.height - margin * 2;
+        const gap = Math.round(canvas.height * 0.015);
+        const contentLeft = margin + qrSide + gap;
+        const contentWidth = canvas.width - margin - contentLeft;
+        const contentHeight = canvas.height - margin * 2;
 
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(qrImg, margin, margin, qrSide, qrSide);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
 
-      // Draw unobstructed QR code
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(qrImg, padding, padding, qrSize, qrSize);
-      ctx.imageSmoothingEnabled = true;
-
-      // Footer: Logo TTH beside Kode Aset
-      const footerCenterY = padding + qrSize + Math.floor(footerHeight / 2);
-      const maxContentWidth = canvasWidth - padding * 2;
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-
-      let logoW = 0;
-      let logoH = 0;
-      if (logoImg) {
-        const naturalW = logoImg.naturalWidth || logoImg.width || 1024;
-        const naturalH = logoImg.naturalHeight || logoImg.height || 607;
-        logoH = footerHeight;
-        logoW = Math.round((naturalW / naturalH) * logoH);
-      }
-
-      const separatorGap = logoImg && label ? 3 : 0;
-      const maxLabelWidth = Math.max(
-        60,
-        maxContentWidth - logoW - (separatorGap > 0 ? separatorGap * 2 + 1 : 0),
-      );
-
-      let fontSize = 34;
-      let labelWidth = 0;
-      if (label) {
-        ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-        while (fontSize > 11 && ctx.measureText(label).width > maxLabelWidth) {
-          fontSize -= 1;
-          ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+        let logoWidth = 0;
+        let logoHeight = 0;
+        if (logoImg) {
+          const naturalW = logoImg.naturalWidth || logoImg.width || 1024;
+          const naturalH = logoImg.naturalHeight || logoImg.height || 607;
+          const logoRatio = naturalW / naturalH;
+          logoWidth = Math.min(contentWidth, contentHeight * 0.3 * logoRatio);
+          logoHeight = logoWidth / logoRatio;
         }
-        labelWidth = ctx.measureText(label).width;
-      }
 
-      const separatorWidth = logoImg && label ? separatorGap * 2 + 1 : 0;
-      const totalWidth = logoW + separatorWidth + labelWidth;
-      let cursorX = Math.round((canvasWidth - totalWidth) / 2);
+        let fontSize = 0;
+        if (label) {
+          fontSize = Math.round(contentHeight * 0.12);
+          ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+          while (fontSize > 12 && ctx.measureText(label).width > contentWidth) {
+            fontSize -= 1;
+            ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+          }
+        }
 
-      if (label) {
-        ctx.fillStyle = "#0f172a";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-        ctx.fillText(label, cursorX, footerCenterY);
-        cursorX += labelWidth;
-      }
+        const stackGap = logoImg && label ? Math.round(contentHeight * 0.025) : 0;
+        const stackHeight = logoHeight + stackGap + fontSize;
+        let stackTop = margin + (contentHeight - stackHeight) / 2;
+        if (logoImg) {
+          ctx.drawImage(
+            logoImg,
+            contentLeft,
+            stackTop,
+            logoWidth,
+            logoHeight,
+          );
+          stackTop += logoHeight + stackGap;
+        }
+        if (label) {
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = "#0f172a";
+          ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+          ctx.fillText(label, contentLeft, stackTop + fontSize / 2);
+        }
 
-      if (logoImg && label) {
-        cursorX += separatorGap;
-        ctx.strokeStyle = "#cbd5e1";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(cursorX + 0.5, footerCenterY - 12);
-        ctx.lineTo(cursorX + 0.5, footerCenterY + 12);
-        ctx.stroke();
-        cursorX += 1 + separatorGap;
-      }
+      } else {
+        ctx.scale(2, 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
-      if (logoImg) {
-        ctx.drawImage(
-          logoImg,
-          cursorX,
-          Math.round(footerCenterY - logoH / 2),
-          logoW,
-          logoH,
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(qrImg, padding, padding, qrSize, qrSize);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+
+        const footerCenterY =
+          padding + qrSize + footerGap + Math.floor(footerHeight / 2);
+        const maxContentWidth = canvasWidth - padding * 2;
+        let logoW = 0;
+        let logoH = 0;
+        if (logoImg) {
+          const naturalW = logoImg.naturalWidth || logoImg.width || 1024;
+          const naturalH = logoImg.naturalHeight || logoImg.height || 607;
+          logoH = footerHeight;
+          logoW = Math.round((naturalW / naturalH) * logoH);
+        }
+
+        const separatorGap = logoImg && label ? 3 : 0;
+        const maxLabelWidth = Math.max(
+          60,
+          maxContentWidth -
+            logoW -
+            (separatorGap > 0 ? separatorGap * 2 + 1 : 0),
         );
+        let fontSize = 34;
+        let labelWidth = 0;
+        if (label) {
+          ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+          while (fontSize > 11 && ctx.measureText(label).width > maxLabelWidth) {
+            fontSize -= 1;
+            ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+          }
+          labelWidth = ctx.measureText(label).width;
+        }
+        const separatorWidth = logoImg && label ? separatorGap * 2 + 1 : 0;
+        const totalWidth = logoW + separatorWidth + labelWidth;
+        let cursorX = Math.round((canvasWidth - totalWidth) / 2);
+
+        if (label) {
+          ctx.fillStyle = "#0f172a";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+          ctx.fillText(label, cursorX, footerCenterY);
+          cursorX += labelWidth;
+        }
+
+        if (logoImg && label) {
+          cursorX += separatorGap;
+          ctx.strokeStyle = "#cbd5e1";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cursorX + 0.5, footerCenterY - 12);
+          ctx.lineTo(cursorX + 0.5, footerCenterY + 12);
+          ctx.stroke();
+          cursorX += 1 + separatorGap;
+        }
+
+        if (logoImg) {
+          ctx.drawImage(
+            logoImg,
+            cursorX,
+            Math.round(footerCenterY - logoH / 2),
+            logoW,
+            logoH,
+          );
+        }
       }
 
-      return await new Promise((resolve) =>
-        canvas.toBlob((result) => resolve(result || qrBlob), "image/png"),
-      );
+      const outputBlob = await new Promise((resolve, reject) => {
+        canvas.toBlob((result) => {
+          if (!result) {
+            reject(new Error("Gagal membuat file QR Code."));
+            return;
+          }
+          resolve(result);
+        }, "image/png");
+      });
+      return physicalSizeCm
+        ? await addPngPhysicalSize(
+            outputBlob,
+            physicalSizeCm.width,
+            physicalSizeCm.height,
+          )
+        : outputBlob;
     } finally {
       URL.revokeObjectURL(sourceUrl);
     }
   }
 
-  async function handleDownloadQR() {
+  async function handleDownloadQR(widthCm, heightCm) {
     const safeAsset = (peralatan?.nomor_aset || "aset").replace(/[/\\?%*:|"<>]/g, "-");
-    const fileName = `QR-Peralatan-ID${canonicalEquipmentId}-${safeAsset}.png`;
+    const fileName = `QR-Peralatan-ID${canonicalEquipmentId}-${safeAsset}-${widthCm}x${heightCm}cm.png`;
     let blobUrl = "";
     try {
       const rawBlob = await fetchBlobWithAuth(
@@ -1075,6 +1194,7 @@ export default function EquipmentDetail({
       );
       const downloadableBlob = await composeQrImageBlob(rawBlob, {
         nomorAset: peralatan?.nomor_aset,
+        physicalSizeCm: { width: widthCm, height: heightCm },
       });
       blobUrl = URL.createObjectURL(downloadableBlob);
       const link = document.createElement("a");
@@ -2077,13 +2197,23 @@ export default function EquipmentDetail({
                   </p>
                   <button
                     type="button"
-                    onClick={handleDownloadQR}
+                    onClick={() => handleDownloadQR(2.5, 1.5)}
                     disabled={!qrSrc}
                     className="btn btn-secondary btn-sm"
-                    id="btn-unduh-qr"
+                    id="btn-unduh-qr-25x15cm"
                     style={{ cursor: "pointer" }}
                   >
-                    <Download size={14} /> Unduh QR
+                    <Download size={14} /> Unduh QR 2,5 × 1,5 cm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadQR(3.5, 2.5)}
+                    disabled={!qrSrc}
+                    className="btn btn-secondary btn-sm"
+                    id="btn-unduh-qr-35x25cm"
+                    style={{ cursor: "pointer" }}
+                  >
+                    <Download size={14} /> Unduh QR 3,5 × 2,5 cm
                   </button>
                 </div>
               ) : (
