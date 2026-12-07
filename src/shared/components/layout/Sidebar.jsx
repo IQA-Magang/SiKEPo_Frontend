@@ -206,15 +206,6 @@ export default function Sidebar({ currentPath, onNavigate, onClose, open: mobile
           </nav>
         </div>
 
-        {/* Bottom System Card */}
-        <div className="sidebar-system-card">
-          <div className="system-card-header">
-            <ShieldCheck size={16} className="text-red" />
-            <span>Telkom Test House</span>
-          </div>
-          <p className="system-card-desc">System of Knowing Equipment Position</p>
-          <div className="system-card-ver">SIKEPO v1.0 • Stable</div>
-        </div>
       </aside>
     </>
   );
