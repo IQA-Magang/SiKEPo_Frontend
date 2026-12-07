@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bell, CheckCheck, Package, Clock, ExternalLink } from 'lucide-react';
 import { notificationApi, getCurrentUser } from '../services/api.js';
+import { useLiveRefresh } from '../lib/liveSync.js';
 
 export default function NotificationBell({ onNavigate }) {
   const user = getCurrentUser();
@@ -16,8 +17,6 @@ export default function NotificationBell({ onNavigate }) {
   useEffect(() => {
     if (userId) {
       loadNotifications();
-      // Polling setiap 30 detik agar notifikasi real-time tanpa ubah backend
-      const interval = setInterval(loadNotifications, 30000);
 
       const handleReload = (e) => {
         // Optimistic instant update: kurangi angka lonceng seketika tanpa jeda
@@ -44,11 +43,14 @@ export default function NotificationBell({ onNavigate }) {
       window.addEventListener('notifications:reload', handleReload);
 
       return () => {
-        clearInterval(interval);
         window.removeEventListener('notifications:reload', handleReload);
       };
     }
   }, [userId]);
+
+  // Muat ulang otomatis: tiap 10 detik selama tab terlihat, saat tab aktif kembali,
+  // dan seketika saat tab lain melakukan perubahan data (lintas role di browser yang sama)
+  useLiveRefresh(loadNotifications, { interval: 10000, enabled: Boolean(userId) });
 
   // Handle click outside to close dropdown
   useEffect(() => {
@@ -105,6 +107,11 @@ export default function NotificationBell({ onNavigate }) {
       message.includes('pengembalian')
     ) {
       return '/peminjaman';
+    }
+
+    // Notifikasi Peninjauan Peralatan (peninjauan_baru, _menunggu_review, _dikembalikan, _selesai)
+    if (type.startsWith('peninjauan')) {
+      return '/peralatan/dalam-peninjauan';
     }
 
     // Notifikasi Verifikasi

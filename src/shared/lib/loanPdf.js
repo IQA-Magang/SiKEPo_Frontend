@@ -195,8 +195,14 @@ export function buildLoanF006Html(loan, options = {}) {
   const pengelolaNama = serahKeluar.pic_petugas || appPengelola.nama || '';
   const ttdKeluarPengelola = getCleanSignature(checkoutSigPengelola || serahKeluar.ttd_pengelola || null, '3');
   const ttdKeluarPeminjam = getCleanSignature(checkoutSigPeminjam || serahKeluar.ttd_peminjam || null, '1');
-  const ttdKembaliPeminjam = getCleanSignature(serahKembali.ttd_peminjam || null, '1');
-  const ttdKembaliPengelola = getCleanSignature(serahKembali.ttd_pengelola || null, '3');
+  const ttdKembaliPeminjam = getCleanSignature(
+    serahKembali.ttd_peminjam || (sudahKembali ? (serahKeluar.ttd_peminjam || peminjam.ttd || checkoutSigPeminjam || null) : null),
+    '1',
+  );
+  const ttdKembaliPengelola = getCleanSignature(
+    serahKembali.ttd_pengelola || (sudahKembali ? (serahKeluar.ttd_pengelola || appPengelola.ttd || checkoutSigPengelola || null) : null),
+    '3',
+  );
 
   const tglOrKosong = (d) => (d ? formatTanggalIndo(d) : '');
 
@@ -209,12 +215,7 @@ export function buildLoanF006Html(loan, options = {}) {
     @page { size: A4 portrait; margin: 10mm 15mm 10mm 15mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     body { font-family: Arial, "Helvetica Neue", Helvetica, sans-serif; font-size: 9pt; line-height: 1.3; color: #000; background: #fff; padding: 4px; }
-    .header-table { width: 100%; border-collapse: collapse; border: 1.5px solid #000; margin-bottom: 8px; }
-    .header-table td { border: 1px solid #000; padding: 4px 8px; vertical-align: middle; }
-    .telkom-logo { font-size: 14pt; font-weight: 900; color: #EE2E24; letter-spacing: 0.5px; }
-    .telkom-sub { font-size: 8pt; font-weight: 700; color: #1f2937; text-transform: uppercase; }
-    .doc-main-title { font-size: 11pt; font-weight: bold; text-transform: uppercase; text-align: center; letter-spacing: 0.5px; }
-    .meta-td { width: 24%; font-size: 8.5pt; line-height: 1.35; font-weight: 600; }
+    .doc-main-title { font-size: 13pt; font-weight: bold; text-align: center; letter-spacing: 0.4px; margin: 4px 0 10px; }
     .section-banner { background-color: #f1f5f9; border: 1px solid #000; border-bottom: none; padding: 4px 8px; font-size: 9pt; font-weight: bold; }
     .section-banner em { font-weight: normal; }
     .form-table { width: 100%; border-collapse: collapse; border: 1px solid #000; margin-bottom: 8px; font-size: 8.5pt; }
@@ -236,21 +237,8 @@ export function buildLoanF006Html(loan, options = {}) {
 </head>
 <body>
 
-  <!-- HEADER DOKUMEN -->
-  <table class="header-table">
-    <tr>
-      <td style="width:32%;">
-        <div class="telkom-logo">Telkom Indonesia</div>
-        <div class="telkom-sub">Telkom Test House (TTH)</div>
-      </td>
-      <td style="width:44%;"><div class="doc-main-title">SURAT PEMINJAMAN PERALATAN</div></td>
-      <td class="meta-td">
-        <div>No. Dok : <strong>TLKM13/F/00X</strong></div>
-        <div>Versi &nbsp; &nbsp; : <strong>01</strong></div>
-        <div>Halaman : <strong>1 dari 1</strong></div>
-      </td>
-    </tr>
-  </table>
+  <!-- JUDUL DOKUMEN -->
+  <h1 class="doc-main-title">Surat Peminjaman Peralatan</h1>
 
   <table class="form-table">
     <tr>
@@ -448,15 +436,296 @@ export function buildLoanF006Html(loan, options = {}) {
 </html>`;
 }
 
+function buildNomorSuratMembawa(loan, labPemilik) {
+  const labCode = labPemilik.includes('IQA')
+    ? 'IQA'
+    : labPemilik.includes('DES')
+      ? 'DES'
+      : labPemilik.includes('SSA')
+        ? 'SSA'
+        : 'TTH';
+  const kode = String(loan?.kode || '').trim();
+  const match = kode.match(/(\d{4})-(\d+)$/);
+  if (match) {
+    return `MBW-${labCode}-${match[1]}-${match[2]}`;
+  }
+  const tahun = new Date().getFullYear();
+  const urut = String(loan?.id || '001').padStart(3, '0');
+  return `MBW-${labCode}-${tahun}-${urut}`;
+}
+
 /**
- * Mengekspor Surat Peminjaman Peralatan (F/00X) ke dialog cetak browser (Save as PDF).
- * Secara otomatis memuat detail gambar TTD dari backend jika objek loan belum memuatnya.
+ * Membangun HTML cetak Surat Membawa Peralatan (TLKM13/F/005 Versi 01)
+ * khusus untuk peminjaman eksternal (penggunaan di luar lingkungan TTH).
  */
-export async function exportLoanF006Pdf(loanInput, options = {}) {
+export function buildLoanF005Html(loan, options = {}) {
+  if (!loan) return '';
+
+  const { checkoutSigPengelola, checkoutSigPeminjam } = options;
+
+  const peralatan = loan.peralatan || {};
+  const peminjam = loan.peminjam || {};
+  const serahKeluar = loan.serah_terima_keluar || {};
+  const appPengelola = loan.approval_pengelola || {};
+
+  const labPemilik = (peralatan.lab_pemilik || '').toUpperCase();
+  const isIQA = labPemilik.includes('IQA');
+  const isDES = labPemilik.includes('DES');
+  const isSSA = labPemilik.includes('SSA');
+
+  const nomorSuratMembawa = buildNomorSuratMembawa(loan, labPemilik);
+  const nomorSuratPeminjaman = loan.kode || loan.f006_nomor || loan.id || '-';
+
+  const peminjamNama = peminjam.nama || loan.peminjam_nama || '-';
+  const unitPeminjam = peminjam.lab_asal || peminjam.unit || '-';
+  const operatorNama = (loan.nama_operator || peminjam.operator || '').trim();
+
+  const tujuan = (loan.tujuan_penggunaan || loan.keperluan || '').trim();
+  const tujuanLower = tujuan.toLowerCase();
+  const isUjiLokasi = tujuanLower.includes('uji lokasi') || tujuanLower.includes('site') || tujuanLower.includes('outdoor');
+  const isPengecekanAntara = tujuanLower.includes('pengecekan antara') || tujuanLower.includes('verifikasi fungsi');
+  const isPengujian = tujuanLower.length > 0 && !isUjiLokasi && !isPengecekanAntara && !tujuanLower.includes('lainnya');
+  const isLainnya = !isPengujian && !isUjiLokasi && !isPengecekanAntara;
+
+  const noSPK = (loan.nomor_spk || '').trim();
+  const spkLower = noSPK.toLowerCase();
+  const isDasarND = spkLower.includes('nd') || spkLower.includes('nota');
+  const isDasarSPK = noSPK.length > 0 && !isDasarND;
+  const isDasarLainnya = !isDasarSPK && !isDasarND;
+
+  const lokasiPenggunaan = loan.lokasi_penggunaan || 'Lokasi Eksternal';
+  const tglKeluar = formatTanggalIndo(loan.tanggal_keluar_aktual || loan.rencana_tanggal_keluar);
+  const tglKembali = formatTanggalIndo(loan.rencana_tanggal_kembali);
+
+  const namaAlat = peralatan.nama_peralatan || '-';
+  const kelengkapan = loan.kebutuhan_kelengkapan || loan.kelengkapan || loan.kebutuhan_aksesori || '-';
+  const tglJatuhTempo = peralatan.tgl_jatuh_tempo ? formatTanggalIndo(peralatan.tgl_jatuh_tempo) : '-';
+
+  const pengelolaNama = serahKeluar.pic_petugas || appPengelola.nama || '';
+  const ttdPeminjam = getCleanSignature(checkoutSigPeminjam || serahKeluar.ttd_peminjam || peminjam.ttd || null, '1');
+  const ttdPengelola = getCleanSignature(checkoutSigPengelola || serahKeluar.ttd_pengelola || appPengelola.ttd || null, '3');
+  const tglOrKosong = (d) => (d ? formatTanggalIndo(d) : '');
+
+  const rowsButirKosong = BUTIR_SERAH_TERIMA.map((label, idx) => `<tr>
+      <td style="text-align:center;">${idx + 1}.</td>
+      <td>${esc(idx === 4 ? 'Fungsi awal' : label)}</td>
+      <td style="text-align:center;">${renderKondisi('')}</td>
+      <td style="text-align:center;">${renderKondisi('')}</td>
+      <td>${idx === 4 ? '<em>(wajib diisi: fungsi yang dicek)</em>' : ''}</td>
+    </tr>`).join('');
+
+  return `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Surat_Membawa_Peralatan_${esc(peralatan.nomor_aset || 'Alat')}_TLKM13-F-005</title>
+  <style>
+    @page { size: A4 portrait; margin: 10mm 15mm 10mm 15mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: Arial, "Helvetica Neue", Helvetica, sans-serif; font-size: 9pt; line-height: 1.3; color: #000; background: #fff; padding: 4px; }
+    .doc-main-title { font-size: 13pt; font-weight: bold; text-align: center; letter-spacing: 0.4px; margin: 4px 0 10px; }
+    .section-banner { background-color: #f1f5f9; border: 1px solid #000; border-bottom: none; padding: 4px 8px; font-size: 9pt; font-weight: bold; }
+    .section-banner em { font-weight: normal; }
+    .form-table { width: 100%; border-collapse: collapse; border: 1px solid #000; margin-bottom: 8px; font-size: 8.5pt; }
+    .form-table td, .form-table th { border: 1px solid #000; padding: 4px 6px; vertical-align: top; }
+    .form-table th { background-color: #fafafa; font-weight: 600; text-align: center; }
+    .lbl { font-weight: 600; background-color: #fafafa; width: 24%; }
+    .sig-table { width: 100%; border-collapse: collapse; border: 1px solid #000; margin-bottom: 8px; font-size: 8.5pt; table-layout: fixed; }
+    .sig-table th { border: 1px solid #000; padding: 4px 6px; background-color: #f1f5f9; text-align: center; font-weight: normal; vertical-align: middle; }
+    .sig-table td { border: 1px solid #000; padding: 4px 6px; text-align: center; vertical-align: top; }
+    .sig-box { height: 54px; line-height: 54px; text-align: center; }
+    .sig-img { max-height: 50px; max-width: 130px; display: inline-block; vertical-align: middle; }
+    .sig-digital-badge { display: inline-block; font-size: 7pt; line-height: normal; color: #475569; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 2px 5px; border-radius: 3px; vertical-align: middle; }
+    .sig-meta { font-size: 8pt; text-align: left; line-height: 1.3; }
+    .row-note td { font-size: 8.5pt; }
+    .notes { font-size: 7.5pt; line-height: 1.35; margin: 2px 0 6px 2px; }
+    .footer-bar { display: flex; justify-content: space-between; font-size: 7.5pt; color: #6b7280; border-top: 1px solid #d1d5db; padding-top: 3px; }
+    @media print { body { padding: 0; } }
+  </style>
+</head>
+<body>
+
+  <!-- JUDUL DOKUMEN -->
+  <h1 class="doc-main-title">Surat Membawa Peralatan</h1>
+
+  <table class="form-table">
+    <tr>
+      <td style="width:52%;"><strong>Laboratorium Pemilik Peralatan:</strong> &nbsp;
+        ${renderCheckbox(isIQA, 'IQA')}${renderCheckbox(isDES, 'DES')}${renderCheckbox(isSSA, 'SSA')}
+      </td>
+      <td style="width:48%;"><strong>Nomor Surat:</strong> &nbsp;${esc(nomorSuratMembawa)}</td>
+    </tr>
+  </table>
+
+  <!-- A. DATA KEGIATAN & PERSONEL PEMBAWA -->
+  <div class="section-banner">A. DATA KEGIATAN &amp; PERSONEL PEMBAWA <em>(diisi Pengelola Peralatan)</em></div>
+  <table class="form-table">
+    <tr>
+      <td class="lbl">Dasar Membawa</td>
+      <td colspan="3">
+        <div>
+          ${renderCheckbox(false, 'Keperluan Lab Asal')}
+          ${renderCheckbox(true, 'Peminjaman eksternal')}
+        </div>
+        <div style="margin-top:3px;">No. Surat Peminjaman (bila peminjaman eksternal): <strong>${esc(nomorSuratPeminjaman)}</strong></div>
+      </td>
+    </tr>
+    <tr>
+      <th style="width:8%;">No.</th>
+      <th colspan="2">Nama Personel TTH</th>
+      <th style="width:28%;">Laboratorium / Unit</th>
+    </tr>
+    <tr>
+      <td style="text-align:center;">1.</td>
+      <td colspan="2"><strong>${esc(peminjamNama)}</strong> <em>(Peminjam)</em></td>
+      <td>${esc(unitPeminjam)}</td>
+    </tr>
+    <tr>
+      <td style="text-align:center;">2.</td>
+      <td colspan="2">${operatorNama && operatorNama !== peminjamNama ? `${esc(operatorNama)} <em>(Pengguna)</em>` : ''}</td>
+      <td>${operatorNama && operatorNama !== peminjamNama ? esc(unitPeminjam) : ''}</td>
+    </tr>
+    <tr>
+      <td class="lbl">Keperluan</td>
+      <td colspan="3">
+        <div>
+          ${renderCheckbox(isPengujian, 'Pengujian')}${renderCheckbox(isUjiLokasi, 'Uji lokasi')}
+          ${renderCheckbox(isPengecekanAntara, 'Pengecekan antara')}${renderCheckbox(isLainnya, 'Lainnya')}
+        </div>
+        <div style="margin-top:3px;">Keterangan: ${esc(tujuan || '-')}</div>
+      </td>
+    </tr>
+    <tr>
+      <td class="lbl">Dasar Pelaksanaan</td>
+      <td colspan="3">
+        <div>
+          ${renderCheckbox(isDasarSPK, 'No. Registrasi/SPK')}${renderCheckbox(isDasarND, 'Nota Dinas')}${renderCheckbox(isDasarLainnya, 'Lainnya')}
+        </div>
+        <div style="margin-top:2px;">Nomor: <strong>${esc(noSPK || '-')}</strong></div>
+      </td>
+    </tr>
+    <tr>
+      <td class="lbl">Lokasi / Alamat Penggunaan (di luar TTH)</td>
+      <td colspan="3"><strong>${esc(lokasiPenggunaan)}</strong></td>
+    </tr>
+    <tr>
+      <td class="lbl">Tanggal Keluar</td>
+      <td style="width:26%;"><strong>${esc(tglKeluar)}</strong></td>
+      <td class="lbl" style="width:22%;">Rencana Tanggal Kembali</td>
+      <td><strong>${esc(tglKembali)}</strong></td>
+    </tr>
+  </table>
+
+  <!-- B. DATA PERALATAN -->
+  <div class="section-banner">B. DATA PERALATAN <em>(diisi Pengelola Peralatan)</em></div>
+  <table class="form-table">
+    <tr>
+      <td class="lbl">Nama / Jenis Peralatan</td>
+      <td colspan="3"><strong>${esc(namaAlat)}</strong></td>
+    </tr>
+    <tr>
+      <td class="lbl">Nomor Aset</td>
+      <td style="width:26%;"><strong>${esc(peralatan.nomor_aset || '-')}</strong></td>
+      <td class="lbl" style="width:22%;">Nomor Seri</td>
+      <td><strong>${esc(peralatan.nomor_seri || '-')}</strong></td>
+    </tr>
+    <tr>
+      <td class="lbl">Merek</td>
+      <td>${esc(peralatan.merek || '-')}</td>
+      <td class="lbl">Tipe / Model</td>
+      <td>${esc(peralatan.tipe || peralatan.tipe_model || '-')}</td>
+    </tr>
+    <tr>
+      <td class="lbl">Kelengkapan yang dibawa</td>
+      <td colspan="3">${esc(kelengkapan)}</td>
+    </tr>
+    <tr>
+      <td class="lbl">Jatuh Tempo Pemeriksaan</td>
+      <td colspan="3"><strong>${esc(tglJatuhTempo)}</strong> <em>(Jatuh tempo pemeriksaan tidak boleh sebelum rencana tanggal kembali)</em></td>
+    </tr>
+  </table>
+
+  <!-- C. PERSETUJUAN MEMBAWA PERALATAN -->
+  <div class="section-banner">C. PERSETUJUAN MEMBAWA PERALATAN</div>
+  <table class="sig-table">
+    <tr>
+      <th>Dibawa,<br><strong>Peminjam (peminjaman eksternal)</strong></th>
+      <th>Diterbitkan,<br><strong>Pengelola Peralatan (peminjaman eksternal)</strong></th>
+    </tr>
+    <tr>
+      <td>
+        <div class="sig-box">${renderSigBox(ttdPeminjam, 'TTD Peminjam', Boolean(serahKeluar.tanggal_diterima || loan.tanggal_pengajuan), 'Dicatat di sistem')}</div>
+        <div class="sig-meta">Nama: <strong>${esc(peminjamNama)}</strong></div>
+        <div class="sig-meta">Tgl: ${esc(tglOrKosong(serahKeluar.tanggal_diterima || loan.tanggal_keluar_aktual || loan.tanggal_pengajuan))}</div>
+      </td>
+      <td>
+        <div class="sig-box">${renderSigBox(ttdPengelola, 'TTD Pengelola Peralatan', Boolean(serahKeluar.tanggal || appPengelola.tanggal), 'Dicatat di sistem')}</div>
+        <div class="sig-meta">Nama: <strong>${esc(pengelolaNama)}</strong></div>
+        <div class="sig-meta">Tgl: ${esc(tglOrKosong(serahKeluar.tanggal || appPengelola.tanggal))}</div>
+      </td>
+    </tr>
+  </table>
+
+  <!-- D. PEMERIKSAAN KONDISI (tidak diisi bila dasar Peminjaman eksternal) -->
+  <div class="section-banner">D. PEMERIKSAAN KONDISI <em>(diisi Pengelola Peralatan; tidak diisi bila dasar Peminjaman eksternal)</em></div>
+  <table class="form-table">
+    <tr>
+      <th style="width:6%;">No.</th>
+      <th>Butir Pemeriksaan</th>
+      <th style="width:15%;">Kondisi Keluar</th>
+      <th style="width:15%;">Kondisi Kembali</th>
+      <th style="width:26%;">Keterangan</th>
+    </tr>
+    ${rowsButirKosong}
+    <tr class="row-note">
+      <td colspan="5"><strong>Perpanjangan s.d. tanggal:</strong> .............................. &nbsp;&nbsp; <strong>Paraf Mgr. Lab IQA/DES/SSA:</strong> .........................</td>
+    </tr>
+    <tr class="row-note">
+      <td colspan="5"><strong>Kejadian selama dibawa:</strong> ${renderCheckbox(false, 'Tidak ada')}${renderCheckbox(false, 'Ada')} (Keterangan: ...................... )</td>
+    </tr>
+    <tr class="row-note">
+      <td colspan="5"><strong>Tindak lanjut:</strong> ${renderCheckbox(false, 'Peralatan kembali Aktif')}${renderCheckbox(false, 'Peralatan masuk proses Verifikasi')}</td>
+    </tr>
+  </table>
+  <table class="sig-table">
+    <tr>
+      <th colspan="2"><strong>Saat kembali</strong></th>
+    </tr>
+    <tr>
+      <th>Diperiksa,<br><strong>Pengelola Peralatan</strong></th>
+      <th>Disetujui,<br><strong>Mgr. Lab IQA/DES/SSA</strong></th>
+    </tr>
+    <tr>
+      <td>
+        <div class="sig-box"></div>
+        <div class="sig-meta">Nama:</div>
+        <div class="sig-meta">Tgl:</div>
+      </td>
+      <td>
+        <div class="sig-box"></div>
+        <div class="sig-meta">Nama:</div>
+        <div class="sig-meta">Tgl:</div>
+      </td>
+    </tr>
+  </table>
+
+  <div class="notes">
+    Tandai pilihan dengan (✓) pada kotak ☐.<br>
+    Kode kondisi: S = Sesuai &middot; TS = Tidak Sesuai. Kejadian selama dibawa dicatat sebagai TS pada butir yang terdampak. Satu butir TS saat kembali mewajibkan tindak lanjut di proses Verifikasi.
+  </div>
+
+  <div class="footer-bar">
+    <span>TLKM13/F/005 Versi 01 — Telkom Test House.</span>
+    <span>Dokumen ini tidak terkendali apabila diunduh &bull; Hal 1 dari 1</span>
+  </div>
+
+</body>
+</html>`;
+}
+
+async function ensureLoanDetailForPrint(loanInput, label) {
   let loan = loanInput;
 
-  // Jika loan memiliki ID numerik dan belum memuat data gambar TTD lengkap,
-  // fetch data detail lengkap dari backend terlebih dahulu agar gambar TTD terambil utuh.
   if (
     loan &&
     loan.id &&
@@ -472,13 +741,16 @@ export async function exportLoanF006Pdf(loanInput, options = {}) {
         loan = res.data;
       }
     } catch (e) {
-      console.warn('Gagal memuat detail TTD dari backend untuk cetak PDF, mencetak data lokal:', e);
+      console.warn(`Gagal memuat detail TTD dari backend untuk ${label}, mencetak data lokal:`, e);
     }
   }
 
-  const html = buildLoanF006Html(loan, options);
+  return loan;
+}
+
+function openHtmlPrintDialog(html, docName) {
   if (!html) {
-    alert('Data peminjaman tidak lengkap untuk mencetak Surat Peminjaman Peralatan.');
+    alert(`Data peminjaman tidak lengkap untuk mencetak ${docName}.`);
     return;
   }
 
@@ -500,31 +772,29 @@ export async function exportLoanF006Pdf(loanInput, options = {}) {
 }
 
 /**
- * Mengekspor Surat Peminjaman Peralatan (F/00X) ke format Word (.doc)
+ * Mengekspor Surat Peminjaman Peralatan ke dialog cetak browser (Save as PDF).
+ * Secara otomatis memuat detail gambar TTD dari backend jika objek loan belum memuatnya.
+ */
+export async function exportLoanF006Pdf(loanInput, options = {}) {
+  const loan = await ensureLoanDetailForPrint(loanInput, 'Surat Peminjaman Peralatan');
+  openHtmlPrintDialog(buildLoanF006Html(loan, options), 'Surat Peminjaman Peralatan');
+}
+
+/**
+ * Mengekspor Surat Membawa Peralatan (TLKM13/F/005) ke dialog cetak browser (Save as PDF),
+ * khusus untuk peminjaman eksternal.
+ */
+export async function exportLoanF005Pdf(loanInput, options = {}) {
+  const loan = await ensureLoanDetailForPrint(loanInput, 'Surat Membawa Peralatan');
+  openHtmlPrintDialog(buildLoanF005Html(loan, options), 'Surat Membawa Peralatan');
+}
+
+/**
+ * Mengekspor Surat Peminjaman Peralatan ke format Word (.doc).
  * Secara otomatis memuat detail gambar TTD dari backend jika objek loan belum memuatnya.
  */
 export async function exportLoanF006Word(loanInput, options = {}) {
-  let loan = loanInput;
-
-  if (
-    loan &&
-    loan.id &&
-    !isNaN(Number(loan.id)) &&
-    !loan.peminjam?.ttd &&
-    !loan.approval_manager_lab?.ttd &&
-    !loan.approval_manager_peminjam?.ttd &&
-    !loan.serah_terima_keluar?.ttd_pengelola
-  ) {
-    try {
-      const res = await peminjamanApi.getById(loan.id);
-      if (res?.success && res.data) {
-        loan = res.data;
-      }
-    } catch (e) {
-      console.warn('Gagal memuat detail TTD dari backend untuk Word:', e);
-    }
-  }
-
+  const loan = await ensureLoanDetailForPrint(loanInput, 'Word Surat Peminjaman Peralatan');
   const html = buildLoanF006Html(loan, options);
   if (!html) return;
 

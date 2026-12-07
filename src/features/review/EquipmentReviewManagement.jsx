@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertOctagon,
@@ -22,40 +22,41 @@ import TableFilters from "../../shared/components/ui/TableFilters.jsx";
 import Pagination, { usePagination } from "../../shared/components/ui/Pagination.jsx";
 import SignatureField from "../../shared/components/ui/SignatureField.jsx";
 import { useToast } from "../../app/providers/ToastContext.jsx";
+import { getSavedSignature, peninjauanApi } from "../../shared/services/api.js";
+import { isStaffPengelola } from "../../shared/utils/permissions.js";
 
-// Dummy PNG 1x1 transparan untuk tombol bantu isi cepat tanda tangan saat simulasi flow
-const DUMMY_SIGNATURE_DATA_URL =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-
+// Pemicu masuk peninjauan sesuai TLKM13/IK/014 Bab 6 (sama dengan label backend).
 export const TRIGGER_OPTIONS = [
-  { code: "T1", label: "T1 — Hasil kalibrasi melampaui batas keberterimaan (Out of Tolerance)" },
-  { code: "T2", label: "T2 — Hasil verifikasi peralatan (IK/003) dinyatakan Tidak Sesuai (TS)" },
-  { code: "T3", label: "T3 — Penyimpangan pada pengecekan antara (Intermediate Check)" },
-  { code: "T4", label: "T4 — Kerusakan fisik atau malfungsi saat pengembalian peminjaman (F/010)" },
-  { code: "T5", label: "T5 — Keutuhan segel kalibrasi rusak / terbuka tanpa otorisasi" },
-  { code: "T6", label: "T6 — Beban berlebih (overload) atau kesalahan pengoperasian di lapangan" },
-  { code: "T7", label: "T7 — Hasil uji profisiensi / uji banding antar-laboratorium tidak memuaskan" },
-  { code: "T8", label: "T8 — Keluhan pelanggan / keraguan teknis atas validitas hasil pengujian" },
-  { code: "T9", label: "T9 — Kondisi lingkungan penyimpanan/penggunaan di luar spesifikasi alat" },
-  { code: "T10", label: "T10 — Peringatan / penarikan teknis dari pabrikan atau pembaruan firmware" },
+  { code: "T1", label: "T1 — Hasil verifikasi berkode TS pada butir wajib" },
+  { code: "T2", label: "T2 — Hasil kalibrasi atau verifikasi fungsi di luar kriteria keberterimaan" },
+  { code: "T3", label: "T3 — Pengecekan antara melanggar aturan Kritis (satu titik di luar ±3σ)" },
+  { code: "T4", label: "T4 — Uji banding gagal dengan sebab ditetapkan pada alat" },
+  { code: "T5", label: "T5 — Alat kelebihan beban, salah penanganan, jatuh, terkena air/panas di luar spesifikasi" },
+  { code: "T6", label: "T6 — Alat memberi hasil meragukan, tidak stabil, atau malfungsi saat dipakai" },
+  { code: "T7", label: "T7 — Alat kembali dari peminjaman dengan kondisi fisik atau segel tidak sesuai" },
+  { code: "T8", label: "T8 — Alat dipakai untuk pengujian setelah bukti kelayakannya kedaluwarsa" },
+  { code: "T9", label: "T9 — Keluhan pelanggan atau temuan audit yang menunjuk pada alat" },
+  { code: "T10", label: "T10 — Benda uji kendali atau golden sample diduga berubah" },
 ];
 
+// Tiga pertanyaan evaluasi dampak sesuai TLKM13/IK/014 Langkah 2.
 export const EVALUATION_QUESTIONS = [
   {
     key: "q1",
-    label: "1. Apakah parameter yang menyimpang digunakan langsung pada kegiatan pemakaian/peminjaman ini?",
+    label: "1. Apakah besaran yang menyimpang dipakai untuk hasil ini?",
   },
   {
     key: "q2",
-    label: "2. Apakah besar penyimpangan alat melampaui toleransi metode pengujian pada laporan ini?",
+    label: "2. Apakah besar penyimpangan dapat mengubah nilai yang dilaporkan melebihi ketidakpastiannya?",
   },
   {
     key: "q3",
-    label: "3. Apakah ketidakpastian/keabsahan data hasil pengujian pada log ini terpengaruh secara signifikan?",
+    label: "3. Apakah penyimpangan dapat mengubah pernyataan kesesuaian (lulus/gagal)?",
   },
 ];
 
 export const REPORT_ACTION_OPTIONS = [
+  { value: "DIBIARKAN", label: "Dibiarkan dengan penjelasan" },
   { value: "AMANDEMEN", label: "Amandemen Laporan" },
   { value: "DITARIK", label: "Ditarik (Recall)" },
   { value: "DIGANTI", label: "Diganti Laporan Baru" },
@@ -85,9 +86,17 @@ export const CAUSE_OPTIONS = [
   },
 ];
 
+// Urutan kunci dipakai juga untuk urutan pilihan filter.
 const STATUS_META = {
+  BELUM_DIBUKA: {
+    label: "Belum Dibuka",
+    color: "#991b1b",
+    bg: "#fee2e2",
+    border: "#fecaca",
+    stepIndex: 0,
+  },
   TAHAP_2_EVALUASI_LOG: {
-    label: "Evaluasi Dampak Log (Pengelola)",
+    label: "Evaluasi Dampak Log",
     color: "#b45309",
     bg: "#fef3c7",
     border: "#fde68a",
@@ -108,365 +117,60 @@ const STATUS_META = {
     stepIndex: 3,
   },
   TAHAP_5_TINDAK_LANJUT: {
-    label: "Keputusan Korektif & Rujukan IK",
+    label: "Keputusan Korektif dan Tindak Lanjut",
     color: "#6d28d9",
     bg: "#ede9fe",
     border: "#ddd6fe",
     stepIndex: 4,
+  },
+  MENUNGGU_REVIEW_MANAGER: {
+    label: "Menunggu Review Manager Lab",
+    color: "#0e7490",
+    bg: "#cffafe",
+    border: "#a5f3fc",
+    stepIndex: 5,
   },
   SELESAI: {
     label: "Selesai Ditinjau",
     color: "#15803d",
     bg: "#dcfce7",
     border: "#bbf7d0",
-    stepIndex: 5,
+    stepIndex: 6,
   },
 };
 
-const INITIAL_REVIEWS = [
-  {
-    id: 1,
-    kode_tinjauan: "TNJ-2026-001",
-    tanggal_masuk: "2026-11-20",
-    pemicu_kode: "T2",
-    pemicu_detail:
-      "Hasil verifikasi berkala (IK/003) menunjukkan penyimpangan +1,8 dB pada frekuensi 13,5 GHz (batas toleransi ±0,5 dB).",
-    status_alat: "DO NOT USE",
-    status_tinjauan: "TAHAP_2_EVALUASI_LOG",
-    peralatan: {
-      id: 101,
-      nama_peralatan: "Signal Generator Rohde & Schwarz SMB100A",
-      nomor_aset: "IQA-SG-004",
-      nomor_seri: "SN-140692",
-      kategori: "Alat Ukur",
-      lab: "Lab IQA",
-      ruangan: "IQA-01 — Lab Uji RF",
-      tgl_kondisi_normal_terakhir: "2026-11-01",
-      tgl_do_not_use: "2026-11-20",
-    },
-    bukti_verifikasi: {
-      kode_verifikasi: "VER-2026-089",
-      aktivitas: "A2 —Setelah Kalibrasi",
-      tanggal_periksa: "2026-11-20",
-      pemeriksa: "Rendy Kamaluddin (Pengelola Lab IQA)",
-      ringkasan_temuan:
-        "Karakteristik metrologi Output Level pada rentang > 10 GHz tidak memenuhi spesifikasi pabrikan (+1,8 dB > ±0,5 dB). Peralatan diberi label DO NOT USE.",
-    },
-    usage_logs: [
-      {
-        id: "LOG-01",
-        tanggal: "2026-11-05 s/d 2026-11-07",
-        kode_referensi: "PJM-2026-031 / LHU-RF-112",
-        peminjam: "Andi Pratama (Lab DES)",
-        kegiatan: "Pengujian sensitivitas receiver perangkat CPE 2,4 GHz",
-        q1: "Tidak",
-        q2: "Tidak",
-        q3: "Tidak",
-        alasan_tidak_terdampak:
-          "Pengujian hanya memakai frekuensi 2,4 GHz yang masih berada dalam batas toleransi (±0,15 dB).",
-        tindakan_laporan: "",
-      },
-      {
-        id: "LOG-02",
-        tanggal: "2026-11-12 s/d 2026-11-15",
-        kode_referensi: "PJM-2026-038 / LHU-RF-119",
-        peminjam: "Budi Santoso (Lab IQA)",
-        kegiatan: "Pengujian гармониk & respon frekuensi microwave link 13 GHz",
-        q1: "Ya",
-        q2: "Ya",
-        q3: "Belum Diketahui",
-        alasan_tidak_terdampak: "",
-        tindakan_laporan: "",
-      },
-      {
-        id: "LOG-03",
-        tanggal: "2026-11-17 s/d 2026-11-18",
-        kode_referensi: "PJM-2026-041 / LHU-RF-124",
-        peminjam: "Siti Rahma (Lab SSA)",
-        kegiatan: "Karakterisasi redaman kabel koaksial frekuensi tinggi 12–15 GHz",
-        q1: "Ya",
-        q2: "Belum Diketahui",
-        q3: "Ya",
-        alasan_tidak_terdampak: "",
-        tindakan_laporan: "",
-      },
-    ],
-    evaluasi_ttd_pengelola: "",
-    evaluasi_at: "",
-    langkah3_dikonfirmasi: false,
-    langkah3_at: "",
-    sebab_penyimpangan: "",
-    tingkat_ketidaksesuaian: "",
-    uraian_ketidaksesuaian: "",
-    alasan_pelepasan: "",
-    do_not_use_dihapus: false,
-    keputusan_penyebab_ttd: "",
-    keputusan_penyebab_at: "",
-    usulan_korektif: "YA",
-    alasan_tanpa_korektif: "",
-    alat_masih_digunakan: "YA",
-    alat_diperbaiki: "YA",
-    rujukan_ik: "",
-    catatan_manager_review: "",
-    selesai_at: "",
-  },
-  {
-    id: 2,
-    kode_tinjauan: "TNJ-2026-002",
-    tanggal_masuk: "2026-11-19",
-    pemicu_kode: "T4",
-    pemicu_detail:
-      "Dilaporkan kejadian abnormal saat pengembalian peminjaman (F/010): layar indikator berkedip dan pembacaan arus DC tidak stabil.",
-    status_alat: "DO NOT USE",
-    status_tinjauan: "TAHAP_3_TINDAKAN_LAPORAN",
-    peralatan: {
-      id: 102,
-      nama_peralatan: "Digital Multimeter Keysight 34465A",
-      nomor_aset: "DES-MM-012",
-      nomor_seri: "MY59001122",
-      kategori: "Alat Ukur",
-      lab: "Lab DES",
-      ruangan: "DES-02 — Lab Uji Kelistrikan",
-      tgl_kondisi_normal_terakhir: "2026-11-10",
-      tgl_do_not_use: "2026-11-19",
-    },
-    bukti_verifikasi: {
-      kode_verifikasi: "VER-2026-085",
-      aktivitas: "A3 — Pengembalian Peminjaman Bermasalah",
-      tanggal_periksa: "2026-11-19",
-      pemeriksa: "Fajar Nugraha (Pengelola Lab DES)",
-      ringkasan_temuan:
-        "Fungsi pengukuran arus DC > 2A menunjukkan fluktuasi > 3%. Butir pemeriksaan fungsi awal bernilai TS.",
-    },
-    usage_logs: [
-      {
-        id: "LOG-11",
-        tanggal: "2026-11-11 s/d 2026-11-13",
-        kode_referensi: "PJM-2026-029 / LHU-EL-077",
-        peminjam: "Dedi Kurniawan (Lab DES)",
-        kegiatan: "Pengukuran tegangan standby modul power supply (mode DCV)",
-        q1: "Tidak",
-        q2: "Tidak",
-        q3: "Tidak",
-        alasan_tidak_terdampak: "Hanya menggunakan fungsi tegangan DC (DCV) yang terbukti masih akurat.",
-        tindakan_laporan: "",
-      },
-      {
-        id: "LOG-12",
-        tanggal: "2026-11-16 s/d 2026-11-18",
-        kode_referensi: "PJM-2026-035 / LHU-EL-082",
-        peminjam: "Rina Wulandari (Lab IQA)",
-        kegiatan: "Pengujian arus konsumsi penuh rectifier 5A",
-        q1: "Ya",
-        q2: "Ya",
-        q3: "Ya",
-        alasan_tidak_terdampak: "",
-        tindakan_laporan: "DIUJI_ULANG",
-      },
-    ],
-    evaluasi_ttd_pengelola: DUMMY_SIGNATURE_DATA_URL,
-    evaluasi_at: "2026-11-19 14:20",
-    langkah3_dikonfirmasi: false,
-    langkah3_at: "",
-    sebab_penyimpangan: "",
-    tingkat_ketidaksesuaian: "",
-    uraian_ketidaksesuaian: "",
-    alasan_pelepasan: "",
-    do_not_use_dihapus: false,
-    keputusan_penyebab_ttd: "",
-    keputusan_penyebab_at: "",
-    usulan_korektif: "YA",
-    alasan_tanpa_korektif: "",
-    alat_masih_digunakan: "YA",
-    alat_diperbaiki: "YA",
-    rujukan_ik: "",
-    catatan_manager_review: "",
-    selesai_at: "",
-  },
-  {
-    id: 3,
-    kode_tinjauan: "TNJ-2026-003",
-    tanggal_masuk: "2026-11-18",
-    pemicu_kode: "T3",
-    pemicu_detail:
-      "Hasil pengecekan antara menunjukkan selisih pembacaan suhu +1,2 °C terhadap termometer standar acuan.",
-    status_alat: "DO NOT USE",
-    status_tinjauan: "TAHAP_4_SEBAB_PENYIMPANGAN",
-    peralatan: {
-      id: 103,
-      nama_peralatan: "Climatic Chamber Espec PL-3KPH",
-      nomor_aset: "IQA-CC-002",
-      nomor_seri: "ES-998120",
-      kategori: "Alat Bantu",
-      lab: "Lab IQA",
-      ruangan: "IQA-03 — Lab Uji Lingkungan",
-      tgl_kondisi_normal_terakhir: "2026-11-02",
-      tgl_do_not_use: "2026-11-18",
-    },
-    bukti_verifikasi: {
-      kode_verifikasi: "VER-2026-081",
-      aktivitas: "A4 — Tindak Lanjut Pengecekan Antara",
-      tanggal_periksa: "2026-11-18",
-      pemeriksa: "Rendy Kamaluddin (Pengelola Lab IQA)",
-      ringkasan_temuan:
-        "Seluruh log pemakaian sebelumnya menggunakan sensor eksternal terkalibrasi sehingga tidak ada laporan pengujian yang terdampak. Menunggu penetapan sebab penyimpangan.",
-    },
-    usage_logs: [
-      {
-        id: "LOG-21",
-        tanggal: "2026-11-08 s/d 2026-11-10",
-        kode_referensi: "PJM-2026-022 / LHU-ENV-041",
-        peminjam: "Dimas Arya (Lab IQA)",
-        kegiatan: "Uji ketahanan suhu perangkat ONT pada 40 °C",
-        q1: "Tidak",
-        q2: "Tidak",
-        q3: "Tidak",
-        alasan_tidak_terdampak: "Suhu ruang uji dipantau dengan data logger terkalibrasi independen (toleransi ±2 °C).",
-        tindakan_laporan: "",
-      },
-    ],
-    evaluasi_ttd_pengelola: DUMMY_SIGNATURE_DATA_URL,
-    evaluasi_at: "2026-11-18 11:05",
-    langkah3_dikonfirmasi: true,
-    langkah3_at: "2026-11-18 11:05 (Otomatis dilewati: 0 log terdampak)",
-    sebab_penyimpangan: "Personel",
-    tingkat_ketidaksesuaian: "",
-    uraian_ketidaksesuaian: "",
-    alasan_pelepasan:
-      "Penyimpangan saat pengecekan antara disebabkan peletakan probe sensor acuan terlalu dekat dengan hembusan kipas evaporator oleh personel.",
-    do_not_use_dihapus: false,
-    keputusan_penyebab_ttd: "",
-    keputusan_penyebab_at: "",
-    usulan_korektif: "TIDAK_PENGECUALIAN",
-    alasan_tanpa_korektif: "",
-    alat_masih_digunakan: "YA",
-    alat_diperbaiki: "TIDAK",
-    rujukan_ik: "",
-    catatan_manager_review: "",
-    selesai_at: "",
-  },
-  {
-    id: 4,
-    kode_tinjauan: "TNJ-2026-004",
-    tanggal_masuk: "2026-11-15",
-    pemicu_kode: "T1",
-    pemicu_detail:
-      "Sertifikat kalibrasi eksternal melaporkan deviasi redaman optik +0,85 dB pada panjang gelombang 1550 nm.",
-    status_alat: "DO NOT USE",
-    status_tinjauan: "TAHAP_5_TINDAK_LANJUT",
-    peralatan: {
-      id: 104,
-      nama_peralatan: "Optical Attenuator EXFO FVA-60B",
-      nomor_aset: "SSA-OA-007",
-      nomor_seri: "EX-772104",
-      kategori: "Alat Ukur",
-      lab: "Lab SSA",
-      ruangan: "SSA-01 — Lab Uji Optik",
-      tgl_kondisi_normal_terakhir: "2026-10-25",
-      tgl_do_not_use: "2026-11-15",
-    },
-    bukti_verifikasi: {
-      kode_verifikasi: "VER-2026-074",
-      aktivitas: "A2 — Setelah Kalibrasi",
-      tanggal_periksa: "2026-11-15",
-      pemeriksa: "Hendra Wijaya (Pengelola Lab SSA)",
-      ringkasan_temuan:
-        "Konektor optik internal mengalami degradasi mekanis. Penyebab telah ditetapkan: Alat (Ketidaksesuaian Mayor).",
-    },
-    usage_logs: [
-      {
-        id: "LOG-31",
-        tanggal: "2026-11-01 s/d 2026-11-03",
-        kode_referensi: "PJM-2026-018 / LHU-OPT-053",
-        peminjam: "Siti Rahma (Lab SSA)",
-        kegiatan: "Pengujian margin daya modul SFP+ 10G pada 1550 nm",
-        q1: "Ya",
-        q2: "Ya",
-        q3: "Ya",
-        alasan_tidak_terdampak: "",
-        tindakan_laporan: "AMANDEMEN",
-      },
-    ],
-    evaluasi_ttd_pengelola: DUMMY_SIGNATURE_DATA_URL,
-    evaluasi_at: "2026-11-15 16:00",
-    langkah3_dikonfirmasi: true,
-    langkah3_at: "2026-11-16 09:30",
-    sebab_penyimpangan: "Alat",
-    tingkat_ketidaksesuaian: "Mayor",
-    uraian_ketidaksesuaian: "Kerusakan fisik ferrule internal pada port output optik.",
-    alasan_pelepasan: "",
-    do_not_use_dihapus: false,
-    keputusan_penyebab_ttd: DUMMY_SIGNATURE_DATA_URL,
-    keputusan_penyebab_at: "2026-11-16 13:45",
-    usulan_korektif: "YA",
-    alasan_tanpa_korektif: "",
-    alat_masih_digunakan: "YA",
-    alat_diperbaiki: "YA",
-    rujukan_ik: "IK/013 : Perbaikan Peralatan → IK/003 : Verifikasi Peralatan",
-    catatan_manager_review: "",
-    selesai_at: "",
-  },
-  {
-    id: 5,
-    kode_tinjauan: "TNJ-2026-005",
-    tanggal_masuk: "2026-11-10",
-    pemicu_kode: "T6",
-    pemicu_detail: "Input RF mengalami overload daya saat pengujian pemancar daya tinggi.",
-    status_alat: "Dihapus (IK/014)",
-    status_tinjauan: "SELESAI",
-    peralatan: {
-      id: 105,
-      nama_peralatan: "Spectrum Analyzer Anritsu MS2721B",
-      nomor_aset: "IQA-SA-001",
-      nomor_seri: "AN-092341",
-      kategori: "Alat Ukur",
-      lab: "Lab IQA",
-      ruangan: "IQA-01 — Lab Uji RF",
-      tgl_kondisi_normal_terakhir: "2026-10-15",
-      tgl_do_not_use: "2026-11-10",
-    },
-    bukti_verifikasi: {
-      kode_verifikasi: "VER-2026-069",
-      aktivitas: "A5 — Pemeriksaan Insidental",
-      tanggal_periksa: "2026-11-10",
-      pemeriksa: "Rendy Kamaluddin (Pengelola Lab IQA)",
-      ringkasan_temuan: "Modul mixer RF pertama terbakar dan suku cadang sudah discontinued dari pabrikan.",
-    },
-    usage_logs: [
-      {
-        id: "LOG-41",
-        tanggal: "2026-10-20 s/d 2026-10-22",
-        kode_referensi: "PJM-2026-011 / LHU-RF-088",
-        peminjam: "Budi Santoso (Lab IQA)",
-        kegiatan: "Pengukuran emisi spurious perangkat IoT 920 MHz",
-        q1: "Tidak",
-        q2: "Tidak",
-        q3: "Tidak",
-        alasan_tidak_terdampak: "Kerusakan overload baru terjadi pada tanggal 10 November 2026.",
-        tindakan_laporan: "",
-      },
-    ],
-    evaluasi_ttd_pengelola: DUMMY_SIGNATURE_DATA_URL,
-    evaluasi_at: "2026-11-10 15:10",
-    langkah3_dikonfirmasi: true,
-    langkah3_at: "2026-11-10 15:10 (Otomatis dilewati: 0 log terdampak)",
-    sebab_penyimpangan: "Alat",
-    tingkat_ketidaksesuaian: "Kritis",
-    uraian_ketidaksesuaian: "Kerusakan permanen modul RF front-end dan unit sudah melampaui umur teknis.",
-    alasan_pelepasan: "",
-    do_not_use_dihapus: false,
-    keputusan_penyebab_ttd: DUMMY_SIGNATURE_DATA_URL,
-    keputusan_penyebab_at: "2026-11-11 10:00",
-    usulan_korektif: "YA",
-    alasan_tanpa_korektif: "",
-    alat_masih_digunakan: "TIDAK",
-    alat_diperbaiki: "TIDAK",
-    rujukan_ik: "IK/014 : Penghapusan Peralatan",
-    catatan_manager_review:
-      "Laporan peninjauan F/011 telah direview dan disetujui. Lanjutkan proses penghapusan aset sesuai IK/014.",
-    selesai_at: "2026-11-11 14:30",
-  },
+const TAHAP_BERJALAN = [
+  "TAHAP_2_EVALUASI_LOG",
+  "TAHAP_3_TINDAKAN_LAPORAN",
+  "TAHAP_4_SEBAB_PENYIMPANGAN",
+  "TAHAP_5_TINDAK_LANJUT",
 ];
+
+// Warna badge status alat. Nilainya ditampilkan apa adanya dari backend
+// (peralatan.status_alat); warna hanya pelengkap.
+const STATUS_ALAT_STYLE = {
+  "Do Not Use": { bg: "#fee2e2", color: "#991b1b" },
+  Karantina: { bg: "#fef3c7", color: "#92400e" },
+  Rusak: { bg: "#ffedd5", color: "#9a3412" },
+  Dihapuskan: { bg: "#e2e8f0", color: "#334155" },
+  Aktif: { bg: "#dcfce7", color: "#166534" },
+};
+
+function getStatusAlatStyle(status) {
+  return STATUS_ALAT_STYLE[status] || { bg: "#f1f5f9", color: "#475569" };
+}
+
+// Tanggal dari backend berupa ISO (tanggal_masuk) atau YYYY-MM-DD.
+function formatTanggal(value) {
+  if (!value) return "-";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime()) || d.getFullYear() < 2000) return "-";
+  return d.toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function formatPeminjam(log) {
+  return log.lab_peminjam ? `${log.peminjam} (${log.lab_peminjam})` : log.peminjam || "-";
+}
 
 // Sesuai flowchart: "Terdapat satu jawaban 'Ya' atau 'belum diketahui'?" -> Ya = TERDAMPAK, Tidak = TIDAK TERDAMPAK
 function isLogImpacted(log) {
@@ -475,15 +179,20 @@ function isLogImpacted(log) {
   );
 }
 
-// Hitung rujukan IK otomatis sesuai percabangan flowchart Tahap 5
-function computeRujukanIK(alatMasihDigunakan, alatDiperbaiki) {
+// Pratinjau rujukan sebelum diajukan. Labelnya sama dengan rujukan_label backend
+// (API_PENINJAUAN §3.7); setelah tersimpan, tampilan memakai rujukan_label.
+function computeRujukanLabel(alatMasihDigunakan, alatDiperbaiki, sebabPenyimpangan) {
+  if (sebabPenyimpangan && sebabPenyimpangan !== "Alat") {
+    return "Verifikasi Peralatan";
+  }
+  if (!alatMasihDigunakan) return "Belum dapat ditentukan";
   if (alatMasihDigunakan === "TIDAK") {
-    return "IK/014 : Penghapusan Peralatan";
+    return "Penghapusan Peralatan";
   }
   if (alatDiperbaiki === "YA") {
-    return "IK/013 : Perbaikan Peralatan → IK/003 : Verifikasi Peralatan";
+    return "Perbaikan Peralatan, lalu Verifikasi Peralatan";
   }
-  return "IK/003 : Verifikasi Peralatan";
+  return "Verifikasi Peralatan";
 }
 
 function getTriggerLabel(code) {
@@ -491,26 +200,95 @@ function getTriggerLabel(code) {
   return found ? found.label : code;
 }
 
+function getPemicuLabel(review) {
+  if (review.pemicu_label) return review.pemicu_label;
+  if (review.pemicu_kode) return getTriggerLabel(review.pemicu_kode);
+  return "Pemicu belum ditentukan";
+}
+
+// Tahap tujuan saat Manager Lab mengembalikan laporan (API_PENINJAUAN §3.8).
+const KEMBALI_KE_TAHAP_OPTIONS = [
+  { value: "TAHAP_2_EVALUASI_LOG", label: "Tahap 2 — Evaluasi Dampak Log" },
+  { value: "TAHAP_3_TINDAKAN_LAPORAN", label: "Tahap 3 — Tindakan Laporan Terdampak", butuhTerdampak: true },
+  { value: "TAHAP_4_SEBAB_PENYIMPANGAN", label: "Tahap 4 — Penetapan Sebab Penyimpangan" },
+  { value: "TAHAP_5_TINDAK_LANJUT", label: "Tahap 5 — Keputusan Korektif dan Tindak Lanjut" },
+];
+
+const EMPTY_REVIEW_FORM = { catatan: "", ttd: "", kembali_ke_tahap: "" };
+
+function tabForStatus(status) {
+  const meta = STATUS_META[status];
+  return meta ? Math.min(Math.max(meta.stepIndex + 1, 2), 5) : 2;
+}
+
+// Membungkus isian tahap: saat bukan giliran user, semua input ikut nonaktif.
+const FIELDSET_RESET = { border: 0, padding: 0, margin: 0, minWidth: 0 };
+
 export default function EquipmentReviewManagement({ onNavigate }) {
   const { success, error: toastError } = useToast();
 
-  const [reviews, setReviews] = useState(INITIAL_REVIEWS);
+  const [reviews, setReviews] = useState([]);
+  const [loadingList, setLoadingList] = useState(true);
+  const [listError, setListError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("SEMUA");
   const [triggerFilter, setTriggerFilter] = useState("SEMUA");
 
-  const [selectedReviewId, setSelectedReviewId] = useState(null);
+  // Detail kasus yang sedang dibuka (GET /api/peninjauan/:id).
+  const [selectedReview, setSelectedReview] = useState(null);
+  const [loadingDetailId, setLoadingDetailId] = useState(null);
   const [activeTabStage, setActiveTabStage] = useState(2);
+  const [saving, setSaving] = useState(false);
+  const [buktiPilihan, setBuktiPilihan] = useState("");
+  const [reviewForm, setReviewForm] = useState(EMPTY_REVIEW_FORM);
 
-  const selectedReview = reviews.find((item) => item.id === selectedReviewId) || null;
+  // Dialog "Buka Tinjauan" untuk baris BELUM_DIBUKA.
+  const [bukaTarget, setBukaTarget] = useState(null);
+  const [bukaForm, setBukaForm] = useState({ pemicu_kode: "", pemicu_detail: "" });
+
+  const userIsPengelola = isStaffPengelola();
+  const savedSignature = getSavedSignature();
+
+  // Form tahap hanya bisa diisi Pengelola dan hanya pada tahap kasus saat ini.
+  function canEditStage(status) {
+    return Boolean(
+      selectedReview?.akses?.pengelola && selectedReview.status_tinjauan === status,
+    );
+  }
+
+  const loadReviews = useCallback(async () => {
+    setLoadingList(true);
+    setListError("");
+    try {
+      const res = await peninjauanApi.getAll();
+      setReviews(Array.isArray(res?.data) ? res.data : []);
+    } catch (err) {
+      setReviews([]);
+      setListError(err.message || "Gagal memuat daftar peninjauan.");
+    } finally {
+      setLoadingList(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadReviews();
+  }, [loadReviews]);
+
+  const summary = {
+    belumDibuka: reviews.filter((r) => r.status_tinjauan === "BELUM_DIBUKA").length,
+    berjalan: reviews.filter((r) => TAHAP_BERJALAN.includes(r.status_tinjauan)).length,
+    menungguReview: reviews.filter((r) => r.status_tinjauan === "MENUNGGU_REVIEW_MANAGER").length,
+    selesai: reviews.filter((r) => r.status_tinjauan === "SELESAI").length,
+  };
 
   const filteredReviews = reviews.filter((item) => {
     const q = searchQuery.toLowerCase();
+    const p = item.peralatan || {};
     const matchSearch =
-      item.kode_tinjauan.toLowerCase().includes(q) ||
-      item.peralatan.nama_peralatan.toLowerCase().includes(q) ||
-      item.peralatan.nomor_aset.toLowerCase().includes(q) ||
-      item.peralatan.lab.toLowerCase().includes(q);
+      (item.kode_tinjauan || "").toLowerCase().includes(q) ||
+      (p.nama_peralatan || "").toLowerCase().includes(q) ||
+      (p.nomor_aset || "").toLowerCase().includes(q) ||
+      (p.lab || "").toLowerCase().includes(q);
     if (!matchSearch) return false;
 
     if (statusFilter !== "SEMUA" && item.status_tinjauan !== statusFilter) {
@@ -531,34 +309,109 @@ export default function EquipmentReviewManagement({ onNavigate }) {
     pagination.endIndex,
   );
 
-  function handleOpenModal(review) {
-    setSelectedReviewId(review.id);
-    const meta = STATUS_META[review.status_tinjauan];
-    setActiveTabStage(meta ? Math.min(Math.max(meta.stepIndex + 1, 2), 5) : 2);
+  async function fetchDetail(id) {
+    const res = await peninjauanApi.getById(id);
+    return res?.data || null;
+  }
+
+  async function handleOpenModal(review) {
+    // Baris BELUM_DIBUKA belum punya kasus (id 0), jadi tidak ada detail.
+    if (!review.id) return;
+    setLoadingDetailId(review.id);
+    try {
+      const detail = await fetchDetail(review.id);
+      if (!detail) {
+        toastError("Detail peninjauan tidak ditemukan.");
+        return;
+      }
+      applyDetail(detail);
+      setBuktiPilihan("");
+    } catch (err) {
+      toastError(err.message || "Gagal memuat detail peninjauan.");
+    } finally {
+      setLoadingDetailId(null);
+    }
+  }
+
+  function closeModal() {
+    setSelectedReview(null);
+    setBuktiPilihan("");
+    setReviewForm(EMPTY_REVIEW_FORM);
   }
 
   function updateSelectedReview(updater) {
-    setReviews((prev) =>
-      prev.map((item) => (item.id === selectedReviewId ? updater(item) : item)),
-    );
+    setSelectedReview((prev) => (prev ? updater(prev) : prev));
   }
 
   function handleUpdateLogAnswer(logId, field, value) {
     updateSelectedReview((rev) => ({
       ...rev,
-      usage_logs: rev.usage_logs.map((log) =>
+      usage_logs: (rev.usage_logs || []).map((log) =>
         log.id === logId ? { ...log, [field]: value } : log,
       ),
     }));
   }
 
+  // Ganti state dengan detail terbaru dari backend lalu pindah ke tab tahap aktif.
+  function applyDetail(detail) {
+    if (!detail) return;
+    setSelectedReview(detail);
+    setActiveTabStage(tabForStatus(detail.status_tinjauan));
+    setReviewForm(EMPTY_REVIEW_FORM);
+  }
+
+  // Semua tombol simpan: panggil endpoint, ganti state dengan "data",
+  // toast memakai "message" dari backend.
+  async function submitStage(request) {
+    if (!selectedReview || saving) return;
+    setSaving(true);
+    try {
+      const res = await request();
+      applyDetail(res?.data);
+      if (res?.message) success(res.message);
+      loadReviews();
+    } catch (err) {
+      toastError(err.message || "Gagal menyimpan peninjauan.");
+      // 409: tahap kasus sudah berubah; muat ulang supaya tampilan sesuai.
+      if (err.status === 409) {
+        try {
+          applyDetail(await fetchDetail(selectedReview.id));
+        } catch {
+          /* pesan error sudah ditampilkan */
+        }
+        loadReviews();
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Tahap 2: ganti bukti kelayakan sah terakhir dari kandidat.
+  function handleGantiBukti() {
+    if (!buktiPilihan) {
+      toastError("Pilih bukti kelayakan terlebih dahulu.");
+      return;
+    }
+    const [jenis, referensiId] = buktiPilihan.split(":");
+    submitStage(() =>
+      peninjauanApi.setBuktiKelayakan(selectedReview.id, {
+        jenis,
+        referensi_id: Number(referensiId),
+      }),
+    ).then(() => setBuktiPilihan(""));
+  }
+
   // Simpan Tahap 2: Evaluasi Dampak Log Pemakaian & Peminjaman
   function handleSaveStage2() {
     if (!selectedReview) return;
+    const logs = selectedReview.usage_logs || [];
 
-    for (const log of selectedReview.usage_logs) {
-      const impacted = isLogImpacted(log);
-      if (!impacted && !log.alasan_tidak_terdampak?.trim()) {
+    for (const log of logs) {
+      if (!log.q1 || !log.q2 || !log.q3) {
+        toastError(`Jawab ketiga pertanyaan evaluasi untuk log ${log.kode_referensi}.`);
+        return;
+      }
+      if (!isLogImpacted(log) && !log.alasan_tidak_terdampak?.trim()) {
         toastError(
           `Alasan wajib diisi untuk log ${log.kode_referensi} yang ditandai TIDAK TERDAMPAK.`,
         );
@@ -566,67 +419,51 @@ export default function EquipmentReviewManagement({ onNavigate }) {
       }
     }
 
-    if (!selectedReview.evaluasi_ttd_pengelola) {
-      toastError("Tanda tangan Pengelola Peralatan wajib diisi pada lembar evaluasi dampak.");
-      return;
-    }
+    const body = {
+      usage_logs: logs.map((log) => ({
+        id: log.id,
+        q1: log.q1,
+        q2: log.q2,
+        q3: log.q3,
+        alasan_tidak_terdampak: isLogImpacted(log) ? "" : log.alasan_tidak_terdampak.trim(),
+      })),
+    };
+    // ttd boleh kosong bila akun sudah punya tanda tangan tersimpan di backend.
+    if (selectedReview.evaluasi_ttd_pengelola) body.ttd = selectedReview.evaluasi_ttd_pengelola;
 
-    const impactedLogs = selectedReview.usage_logs.filter(isLogImpacted);
-    const hasImpacted = impactedLogs.length > 0;
-    const nowStr = new Date().toISOString().slice(0, 16).replace("T", " ");
-
-    updateSelectedReview((rev) => ({
-      ...rev,
-      evaluasi_at: nowStr,
-      langkah3_dikonfirmasi: !hasImpacted,
-      langkah3_at: hasImpacted
-        ? ""
-        : `${nowStr} (Otomatis dilewati: tidak ada log terdampak)`,
-      status_tinjauan: hasImpacted
-        ? "TAHAP_3_TINDAKAN_LAPORAN"
-        : "TAHAP_4_SEBAB_PENYIMPANGAN",
-    }));
-
-    if (hasImpacted) {
-      setActiveTabStage(3);
-      success(
-        `Evaluasi dampak ditandatangani & notifikasi dikirim ke Manager Lab. Ditemukan ${impactedLogs.length} log TERDAMPAK — lanjut ke Tindakan Laporan.`,
-      );
-    } else {
-      setActiveTabStage(4);
-      success(
-        "Evaluasi dampak ditandatangani & notifikasi dikirim ke Manager Lab. Tidak ada log TERDAMPAK — langsung lanjut ke Penetapan Sebab Penyimpangan.",
-      );
-    }
+    submitStage(() => peninjauanApi.evaluasiDampak(selectedReview.id, body));
   }
 
   // Simpan Tahap 3: Tindakan per Laporan yang Terdampak
   function handleSaveStage3() {
     if (!selectedReview) return;
-    const impactedLogs = selectedReview.usage_logs.filter(isLogImpacted);
+    const impactedLogs = (selectedReview.usage_logs || []).filter(isLogImpacted);
 
     for (const log of impactedLogs) {
       if (!log.tindakan_laporan) {
-        toastError(
-          `Pilih tindakan laporan (Amandemen / Ditarik / Diganti / Diuji ulang) untuk ${log.kode_referensi}.`,
-        );
+        toastError(`Pilih tindakan laporan untuk ${log.kode_referensi}.`);
+        return;
+      }
+      if (log.tindakan_laporan === "DIBIARKAN" && !log.keterangan_tindakan?.trim()) {
+        toastError(`Penjelasan wajib diisi untuk ${log.kode_referensi} yang dibiarkan.`);
         return;
       }
     }
 
-    const nowStr = new Date().toISOString().slice(0, 16).replace("T", " ");
-    updateSelectedReview((rev) => ({
-      ...rev,
-      langkah3_dikonfirmasi: true,
-      langkah3_at: nowStr,
-      status_tinjauan: "TAHAP_4_SEBAB_PENYIMPANGAN",
-    }));
-
-    setActiveTabStage(4);
-    success("Tindakan per laporan terdampak dan konfirmasi Manager Lab berhasil dicatat.");
+    submitStage(() =>
+      peninjauanApi.tindakanLaporan(selectedReview.id, {
+        usage_logs: impactedLogs.map((log) => ({
+          id: log.id,
+          tindakan_laporan: log.tindakan_laporan,
+          keterangan_tindakan:
+            log.tindakan_laporan === "DIBIARKAN" ? log.keterangan_tindakan.trim() : "",
+        })),
+      }),
+    );
   }
 
-  // Simpan Tahap 4: Penetapan Sebab Penyimpangan
+  // Simpan Tahap 4: Penetapan Sebab Penyimpangan.
+  // Status alat tidak berubah di tahap ini (tetap Do Not Use sampai review Manager Lab).
   function handleSaveStage4() {
     if (!selectedReview) return;
     if (!selectedReview.sebab_penyimpangan) {
@@ -640,95 +477,197 @@ export default function EquipmentReviewManagement({ onNavigate }) {
       return;
     }
     if (!isCauseAlat && !selectedReview.alasan_pelepasan?.trim()) {
-      toastError("Alasan pelepasan dan penghapusan status DO NOT USE wajib diisi.");
-      return;
-    }
-    if (!selectedReview.keputusan_penyebab_ttd) {
-      toastError("Tanda tangan keputusan penyebab wajib diisi.");
+      toastError("Alasan pelepasan wajib diisi apabila penyebab bukan alat.");
       return;
     }
 
-    const nowStr = new Date().toISOString().slice(0, 16).replace("T", " ");
-    updateSelectedReview((rev) => ({
-      ...rev,
-      do_not_use_dihapus: !isCauseAlat,
-      status_alat: !isCauseAlat ? "Aktif (DO NOT USE Dihapus)" : "DO NOT USE",
-      keputusan_penyebab_at: nowStr,
-      status_tinjauan: "TAHAP_5_TINDAK_LANJUT",
-    }));
+    const body = {
+      sebab_penyimpangan: selectedReview.sebab_penyimpangan,
+      tingkat_ketidaksesuaian: isCauseAlat ? selectedReview.tingkat_ketidaksesuaian : "",
+      uraian_ketidaksesuaian: (selectedReview.uraian_ketidaksesuaian || "").trim(),
+      alasan_pelepasan: isCauseAlat ? "" : selectedReview.alasan_pelepasan.trim(),
+    };
+    if (selectedReview.keputusan_penyebab_ttd) body.ttd = selectedReview.keputusan_penyebab_ttd;
 
-    setActiveTabStage(5);
-    success(
-      isCauseAlat
-        ? "Keputusan penyebab (Alat) dan tingkat ketidaksesuaian berhasil direkam."
-        : "Alasan pelepasan direkam dan status DO NOT USE pada peralatan dihapus.",
-    );
+    submitStage(() => peninjauanApi.sebabPenyimpangan(selectedReview.id, body));
   }
 
-  // Simpan Tahap 5: Tindakan Korektif, Rujukan IK, Cetak & Review Manager Lab
+  // Simpan Tahap 5: Tindakan Korektif & Jalur Keluar, lalu ajukan ke Manager Lab
   function handleSaveStage5() {
     if (!selectedReview) return;
+    const isCauseAlat = selectedReview.sebab_penyimpangan === "Alat";
 
-    if (
-      selectedReview.usulan_korektif === "TIDAK_PENGECUALIAN" &&
-      !selectedReview.alasan_tanpa_korektif?.trim()
-    ) {
-      toastError("Alasan tidak perlu tindakan korektif (dengan pengecualian) wajib diisi.");
+    if (!selectedReview.usulan_korektif) {
+      toastError("Pilih usulan tindakan korektif terlebih dahulu.");
       return;
     }
-
-    const rujukan = computeRujukanIK(
-      selectedReview.alat_masih_digunakan,
-      selectedReview.alat_diperbaiki,
-    );
-    const nowStr = new Date().toISOString().slice(0, 16).replace("T", " ");
-
-    let finalStatusAlat = selectedReview.status_alat;
-    if (selectedReview.alat_masih_digunakan === "TIDAK") {
-      finalStatusAlat = "Dihapus (IK/014)";
-    } else if (selectedReview.alat_diperbaiki === "YA") {
-      finalStatusAlat = "Perbaikan (IK/013 → IK/003)";
-    } else if (!selectedReview.do_not_use_dihapus) {
-      finalStatusAlat = "Menunggu Verifikasi (IK/003)";
+    if (selectedReview.usulan_korektif === "TIDAK_PENGECUALIAN") {
+      if (selectedReview.korektif_wajib) {
+        toastError("Tindakan korektif wajib karena ada laporan yang diamandemen, ditarik, atau diganti.");
+        return;
+      }
+      if (!selectedReview.alasan_tanpa_korektif?.trim()) {
+        toastError("Alasan tidak perlu tindakan korektif (dengan pengecualian) wajib diisi.");
+        return;
+      }
+    }
+    if (isCauseAlat) {
+      if (!selectedReview.alat_masih_digunakan) {
+        toastError("Pilih apakah alat masih digunakan.");
+        return;
+      }
+      if (selectedReview.alat_masih_digunakan === "YA" && !selectedReview.alat_diperbaiki) {
+        toastError("Pilih apakah alat diperbaiki terlebih dahulu.");
+        return;
+      }
     }
 
-    updateSelectedReview((rev) => ({
-      ...rev,
-      rujukan_ik: rujukan,
-      status_alat: finalStatusAlat,
-      selesai_at: nowStr,
-      status_tinjauan: "SELESAI",
-    }));
-
-    success(`Peninjauan ${selectedReview.kode_tinjauan} selesai direview Manager Lab. Rujukan: ${rujukan}`);
+    submitStage(() =>
+      peninjauanApi.tindakLanjut(selectedReview.id, {
+        usulan_korektif: selectedReview.usulan_korektif,
+        alasan_tanpa_korektif:
+          selectedReview.usulan_korektif === "TIDAK_PENGECUALIAN"
+            ? selectedReview.alasan_tanpa_korektif.trim()
+            : "",
+        alat_masih_digunakan: isCauseAlat ? selectedReview.alat_masih_digunakan : "",
+        alat_diperbaiki:
+          isCauseAlat && selectedReview.alat_masih_digunakan === "YA"
+            ? selectedReview.alat_diperbaiki
+            : "",
+      }),
+    );
   }
 
-  // Cetak Laporan Peninjauan F/011
-  function handlePrintReport(review) {
-    const impactedCount = review.usage_logs.filter(isLogImpacted).length;
-    const rujukan =
-      review.rujukan_ik ||
-      computeRujukanIK(review.alat_masih_digunakan, review.alat_diperbaiki);
+  // Review Manager Lab: Setujui (butuh tanda tangan) atau Kembalikan (butuh catatan + tahap).
+  function handleReview(setuju) {
+    if (!selectedReview) return;
+    const catatan = reviewForm.catatan.trim();
 
-    const win = window.open("", "_blank", "width=920,height=820");
-    if (!win) {
-      toastError("Pop-up cetak diblokir browser. Izinkan pop-up untuk mencetak laporan F/011.");
+    if (setuju) {
+      const body = { setuju: true, catatan };
+      if (reviewForm.ttd) body.ttd = reviewForm.ttd;
+      submitStage(() => peninjauanApi.review(selectedReview.id, body));
       return;
     }
 
-    const rowsHtml = review.usage_logs
+    if (!catatan) {
+      toastError("Catatan wajib diisi saat mengembalikan laporan ke Pengelola.");
+      return;
+    }
+    if (!reviewForm.kembali_ke_tahap) {
+      toastError("Pilih tahap yang harus diperbaiki Pengelola.");
+      return;
+    }
+    submitStage(() =>
+      peninjauanApi.review(selectedReview.id, {
+        setuju: false,
+        catatan,
+        kembali_ke_tahap: reviewForm.kembali_ke_tahap,
+      }),
+    );
+  }
+
+  // Baris BELUM_DIBUKA: buka dialog sebelum memanggil POST /api/peninjauan/buka.
+  function handleOpenBuka(row) {
+    setBukaTarget(row);
+    setBukaForm({ pemicu_kode: "", pemicu_detail: "" });
+  }
+
+  async function handleSubmitBuka() {
+    if (!bukaTarget || saving) return;
+    const perluPilihPemicu = !bukaTarget.pemicu_kode;
+    const uraianWajib = perluPilihPemicu && !bukaTarget.verifikasi_id;
+    const uraian = bukaForm.pemicu_detail.trim();
+
+    if (perluPilihPemicu && !bukaForm.pemicu_kode) {
+      toastError("Pilih kode pemicu (T1–T10) terlebih dahulu.");
+      return;
+    }
+    if (uraianWajib && !uraian) {
+      toastError("Uraian pemicu wajib diisi karena tidak ada verifikasi yang ditolak.");
+      return;
+    }
+
+    const body = { peralatan_id: bukaTarget.peralatan?.id };
+    if (perluPilihPemicu) {
+      body.pemicu_kode = bukaForm.pemicu_kode;
+      if (uraian) body.pemicu_detail = uraian;
+    }
+
+    setSaving(true);
+    try {
+      const res = await peninjauanApi.buka(body);
+      setBukaTarget(null);
+      applyDetail(res?.data);
+      if (res?.message) success(res.message);
+      loadReviews();
+    } catch (err) {
+      toastError(err.message || "Gagal membuka tinjauan.");
+      if (err.status === 409) {
+        setBukaTarget(null);
+        loadReviews();
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Cetak Lembar Peninjauan Peralatan
+  function openPrintWindow() {
+    const win = window.open("", "_blank", "width=920,height=820");
+    if (!win) {
+      toastError("Pop-up cetak diblokir browser. Izinkan pop-up untuk mencetak lembar peninjauan.");
+    }
+    return win;
+  }
+
+  function handlePrintReport(review) {
+    const win = openPrintWindow();
+    if (win) writePrintDocument(win, review);
+  }
+
+  // Dari daftar: data baris belum memuat log dan isian tahap, jadi ambil detail dulu.
+  // Jendela dibuka lebih dulu agar tidak diblokir browser sebagai pop-up.
+  async function handlePrintFromList(row) {
+    if (!row.id) return;
+    const win = openPrintWindow();
+    if (!win) return;
+    win.document.write("<p style=\"font-family:Arial,sans-serif\">Memuat data peninjauan...</p>");
+    try {
+      const detail = await fetchDetail(row.id);
+      if (!detail) throw new Error("Detail peninjauan tidak ditemukan.");
+      win.document.open();
+      writePrintDocument(win, detail);
+    } catch (err) {
+      win.close();
+      toastError(err.message || "Gagal memuat data untuk dicetak.");
+    }
+  }
+
+  function writePrintDocument(win, review) {
+    const logs = review.usage_logs || [];
+    const p = review.peralatan || {};
+    const bukti = review.bukti_kelayakan;
+    const impactedCount = logs.filter(isLogImpacted).length;
+    const rujukan =
+      review.rujukan_label ||
+      (review.sebab_penyimpangan
+        ? computeRujukanLabel(review.alat_masih_digunakan, review.alat_diperbaiki, review.sebab_penyimpangan)
+        : "-");
+
+    const rowsHtml = logs
       .map((l, idx) => {
         const imp = isLogImpacted(l);
         return `
           <tr>
             <td style="text-align:center">${idx + 1}</td>
             <td><strong>${l.kode_referensi}</strong><br/><span style="font-size:10px;color:#475569">${l.tanggal}</span></td>
-            <td>${l.peminjam}<br/><span style="font-size:10px;color:#475569">${l.kegiatan}</span></td>
+            <td>${formatPeminjam(l)}<br/><span style="font-size:10px;color:#475569">${l.kegiatan}</span></td>
             <td style="text-align:center">P1: ${l.q1} | P2: ${l.q2} | P3: ${l.q3}</td>
             <td style="text-align:center;font-weight:bold;color:${imp ? "#b91c1c" : "#15803d"}">
               ${imp ? "TERDAMPAK" : "TIDAK TERDAMPAK"}
             </td>
-            <td>${imp ? `Tindakan: <strong>${l.tindakan_laporan || "-"}</strong>` : `Alasan: ${l.alasan_tidak_terdampak || "-"}`}</td>
+            <td>${imp ? `Tindakan: <strong>${REPORT_ACTION_OPTIONS.find((o) => o.value === l.tindakan_laporan)?.label || l.tindakan_laporan || "-"}</strong>${l.keterangan_tindakan ? ` — ${l.keterangan_tindakan}` : ""}` : `Alasan: ${l.alasan_tidak_terdampak || "-"}`}</td>
           </tr>
         `;
       })
@@ -738,7 +677,7 @@ export default function EquipmentReviewManagement({ onNavigate }) {
       <!doctype html>
       <html>
       <head>
-        <title>Laporan Peninjauan Peralatan — ${review.kode_tinjauan} (TLKM13/F/011)</title>
+        <title>Lembar Peninjauan Peralatan — ${review.kode_tinjauan}</title>
         <style>
           body { font-family: Arial, sans-serif; font-size: 11.5px; color: #0f172a; padding: 24px; }
           h2 { margin: 0 0 4px; color: #991b1b; }
@@ -750,28 +689,31 @@ export default function EquipmentReviewManagement({ onNavigate }) {
         </style>
       </head>
       <body>
-        <h2>LEMBAR PENINJAUAN PERALATAN (TLKM13/F/011)</h2>
-        <div class="sub">Kode Tinjauan: <strong>${review.kode_tinjauan}</strong> &bull; Tanggal Masuk: ${review.tanggal_masuk} &bull; Status: <strong>${STATUS_META[review.status_tinjauan]?.label || review.status_tinjauan}</strong></div>
+        <h2>LEMBAR PENINJAUAN PERALATAN</h2>
+        <div class="sub">Kode Tinjauan: <strong>${review.kode_tinjauan}</strong> &bull; Tanggal Masuk: ${formatTanggal(review.tanggal_masuk)} &bull; Status: <strong>${STATUS_META[review.status_tinjauan]?.label || review.status_label || review.status_tinjauan}</strong></div>
 
         <div class="section">1. Identitas Peralatan & Pemicu Peninjauan</div>
         <table>
           <tr>
-            <th width="22%">Nama Peralatan</th><td width="28%">${review.peralatan.nama_peralatan}</td>
-            <th width="22%">No. Aset / No. Seri</th><td width="28%">${review.peralatan.nomor_aset} / ${review.peralatan.nomor_seri}</td>
+            <th width="22%">Nama Peralatan</th><td width="28%">${p.nama_peralatan || "-"}</td>
+            <th width="22%">No. Aset / No. Seri</th><td width="28%">${p.nomor_aset || "-"} / ${p.nomor_seri || "-"}</td>
           </tr>
           <tr>
-            <th>Laboratorium / Ruangan</th><td>${review.peralatan.lab} (${review.peralatan.ruangan})</td>
-            <th>Rentang Evaluasi Log</th><td>${review.peralatan.tgl_kondisi_normal_terakhir} s/d ${review.peralatan.tgl_do_not_use}</td>
+            <th>Laboratorium / Ruangan</th><td>${p.lab || "-"}${p.ruangan ? ` (${p.ruangan})` : ""}</td>
+            <th>Rentang Evaluasi Log</th><td>${p.tgl_kondisi_normal_terakhir ? formatTanggal(p.tgl_kondisi_normal_terakhir) : "Belum ada bukti kelayakan"} s/d ${formatTanggal(p.tgl_do_not_use)}</td>
           </tr>
           <tr>
-            <th>Pemicu (T1–T10)</th><td colspan="3"><strong>${getTriggerLabel(review.pemicu_kode)}</strong><br/>${review.pemicu_detail}</td>
+            <th>Status Alat</th><td colspan="3"><strong>${p.status_alat || "-"}</strong></td>
           </tr>
           <tr>
-            <th>Bukti Hasil Verifikasi</th><td colspan="3"><strong>${review.bukti_verifikasi.kode_verifikasi} (${review.bukti_verifikasi.aktivitas})</strong> — ${review.bukti_verifikasi.ringkasan_temuan}</td>
+            <th>Pemicu (T1–T10)</th><td colspan="3"><strong>${getPemicuLabel(review)}</strong><br/>${review.pemicu_detail || "-"}</td>
+          </tr>
+          <tr>
+            <th>Bukti Kelayakan Sah Terakhir</th><td colspan="3">${bukti ? `<strong>${bukti.jenis_label || bukti.jenis}</strong> — No. ${bukti.nomor || "-"}, tanggal ${formatTanggal(bukti.tanggal)}` : "Belum ada bukti kelayakan tercatat"}</td>
           </tr>
         </table>
 
-        <div class="section">2. Evaluasi Dampak Log Pemakaian & Peminjaman (${impactedCount} Terdampak dari ${review.usage_logs.length} Log)</div>
+        <div class="section">2. Evaluasi Dampak Log Pemakaian & Peminjaman (${impactedCount} Terdampak dari ${logs.length} Log)</div>
         <table>
           <thead>
             <tr>
@@ -791,13 +733,13 @@ export default function EquipmentReviewManagement({ onNavigate }) {
           <tr>
             <th width="25%">Sebab Penyimpangan</th>
             <td width="25%"><strong>${review.sebab_penyimpangan || "-"}</strong></td>
-            <th width="25%">${review.sebab_penyimpangan === "Alat" ? "Tingkat Ketidaksesuaian" : "Status Pelepasan DO NOT USE"}</th>
-            <td width="25%">${review.sebab_penyimpangan === "Alat" ? `<strong>${review.tingkat_ketidaksesuaian || "-"}</strong> (${review.uraian_ketidaksesuaian || "-"})` : `DO NOT USE Dihapus — ${review.alasan_pelepasan || "-"}`}</td>
+            <th width="25%">${review.sebab_penyimpangan === "Alat" ? "Tingkat Ketidaksesuaian" : "Alasan Pelepasan"}</th>
+            <td width="25%">${review.sebab_penyimpangan === "Alat" ? `<strong>${review.tingkat_ketidaksesuaian || "-"}</strong> (${review.uraian_ketidaksesuaian || "-"})` : review.alasan_pelepasan || "-"}</td>
           </tr>
           <tr>
             <th>Usulan Tindakan Korektif</th>
-            <td>${review.usulan_korektif === "TIDAK_PENGECUALIAN" ? `Tidak (Dengan Pengecualian): ${review.alasan_tanpa_korektif || "-"}` : "Ya"}</td>
-            <th>Rujukan Prosedur (IK)</th>
+            <td>${review.usulan_korektif === "TIDAK_PENGECUALIAN" ? `Tidak (Dengan Pengecualian): ${review.alasan_tanpa_korektif || "-"}` : review.usulan_korektif === "YA" ? "Ya" : "-"}</td>
+            <th>Rujukan Tindak Lanjut</th>
             <td><strong>${rujukan}</strong></td>
           </tr>
           <tr>
@@ -828,37 +770,34 @@ export default function EquipmentReviewManagement({ onNavigate }) {
       >
         <div>
           <h1 className="page-title" style={{ margin: 0 }}>
-            Modul Peninjauan Peralatan (TLKM13/F/011)
+            Modul Peninjauan Peralatan
           </h1>
           <p className="page-subtitle" style={{ marginTop: 4 }}>
-            Evaluasi dampak riwayat pemakaian/peminjaman, penetapan sebab penyimpangan, dan keputusan tindak lanjut peralatan berstatus DO NOT USE.
+            Evaluasi dampak riwayat pemakaian/peminjaman, penetapan sebab penyimpangan, dan keputusan tindak lanjut peralatan berstatus Do Not Use.
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => {
-              setReviews(INITIAL_REVIEWS);
-              setSelectedReviewId(null);
-              success("Data simulasi alur Peninjauan Peralatan (F/011) direset ke kondisi awal.");
-            }}
+            onClick={loadReviews}
+            disabled={loadingList}
             style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
           >
-            <RotateCcw size={14} /> Reset Data Simulasi
+            <RotateCcw size={14} /> {loadingList ? "Memuat..." : "Muat Ulang"}
           </button>
         </div>
       </div>
 
       {/* 2. ALUR PROSES PENINJAUAN — SWIMLANE FLOWCHART */}
       <WorkflowGuide
-        title="Alur Proses Peninjauan Peralatan (F/011)"
-        description="Ikuti 5 tahapan peninjauan peralatan sejak pemicu DO NOT USE hingga review laporan akhir oleh Manager Lab."
+        title="Alur Proses Peninjauan Peralatan (TLKM13/IK/014)"
+        description="Ikuti 5 tahapan peninjauan peralatan sejak alat berstatus Do Not Use hingga review laporan oleh Manager Lab."
         steps={[
           {
             title: "Deteksi Pemicu (T1–T10)",
             description:
-              "Alat dengan pemicu T1–T10 masuk daftar peninjauan (F/011) dan sistem memberi tahu Pengelola.",
+              "Alat dengan pemicu T1–T10 masuk daftar peninjauan. Kasus dibuka otomatis dari pengembalian, atau dibuka Pengelola lewat tombol Buka Tinjauan.",
           },
           {
             title: "Evaluasi Dampak Log",
@@ -868,20 +807,38 @@ export default function EquipmentReviewManagement({ onNavigate }) {
           {
             title: "Tindakan Laporan Terdampak",
             description:
-              "Jika ada log terdampak, ditetapkan tindakan per laporan (Amandemen, Ditarik, Diganti, Diuji ulang).",
+              "Jika ada log terdampak, ditetapkan tindakan per laporan (Dibiarkan dengan penjelasan, Amandemen, Ditarik, Diganti, Diuji ulang).",
           },
           {
             title: "Penetapan Sebab Penyimpangan",
             description:
-              "Menetapkan penyebab (Alat, Personel, Metode, Bahan Acuan) dan keputusan status DO NOT USE.",
+              "Menetapkan penyebab (Alat, Personel, Metode, Bahan Acuan). Status alat tetap Do Not Use sampai laporan disetujui.",
           },
           {
             title: "Tindak Lanjut & Review Laporan",
             description:
-              "Menentukan tindakan korektif & rujukan IK (IK/014, IK/013, IK/003), cetak laporan, dan review Manager Lab.",
+              "Pengelola menentukan tindakan korektif dan jalur keluar lalu mengajukan ke Manager Lab; Manager Lab menyetujui atau mengembalikan laporan.",
           },
         ]}
       />
+
+      {/* KARTU RINGKASAN STATUS */}
+      <div className="stats-grid" style={{ marginBottom: "var(--sp-4)" }}>
+        {[
+          { key: "BELUM_DIBUKA", label: "Belum Dibuka", value: summary.belumDibuka, accent: "red", icon: <ShieldAlert size={20} /> },
+          { key: "BERJALAN", label: "Sedang Ditinjau (Tahap 2–5)", value: summary.berjalan, accent: "amber", icon: <ClipboardCheck size={20} /> },
+          { key: "MENUNGGU_REVIEW_MANAGER", label: "Menunggu Review Manager Lab", value: summary.menungguReview, accent: "blue", icon: <FileCheck size={20} /> },
+          { key: "SELESAI", label: "Selesai Ditinjau", value: summary.selesai, accent: "green", icon: <CheckCircle2 size={20} /> },
+        ].map((card) => (
+          <div key={card.key} className={`stat-card accent-${card.accent}`}>
+            <div className={`stat-icon ${card.accent}`}>{card.icon}</div>
+            <div className="stat-value">
+              {loadingList ? <div className="skeleton skeleton-stat" /> : card.value}
+            </div>
+            <div className="stat-label">{card.label}</div>
+          </div>
+        ))}
+      </div>
 
       {/* 3. FILTER & PENCARIAN */}
       <TableFilters
@@ -915,13 +872,10 @@ export default function EquipmentReviewManagement({ onNavigate }) {
             placeholderValue: "SEMUA",
             value: statusFilter,
             onChange: (e) => setStatusFilter(e.target.value),
-            options: [
-              { value: "TAHAP_2_EVALUASI_LOG", label: "Evaluasi Dampak Log (Pengelola)" },
-              { value: "TAHAP_3_TINDAKAN_LAPORAN", label: "Tindakan Laporan Terdampak" },
-              { value: "TAHAP_4_SEBAB_PENYIMPANGAN", label: "Penetapan Sebab Penyimpangan" },
-              { value: "TAHAP_5_TINDAK_LANJUT", label: "Keputusan Korektif & Rujukan IK" },
-              { value: "SELESAI", label: "Selesai Ditinjau" },
-            ],
+            options: Object.entries(STATUS_META).map(([value, meta]) => ({
+              value,
+              label: meta.label,
+            })),
           },
         ]}
         actions={
@@ -941,7 +895,7 @@ export default function EquipmentReviewManagement({ onNavigate }) {
         }
       />
 
-      {/* 5. TABEL DAFTAR PENINJAUAN (F/011) */}
+      {/* 5. TABEL DAFTAR PENINJAUAN */}
       <div
         className="card"
         style={{ overflow: "hidden", marginBottom: "var(--sp-5)" }}
@@ -969,10 +923,10 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                   Pemicu (T1–T10)
                 </th>
                 <th style={{ padding: "12px 16px", fontSize: "12px", fontWeight: 600, color: "#475569" }}>
-                  Evaluasi Log
+                  Status Alat
                 </th>
                 <th style={{ padding: "12px 16px", fontSize: "12px", fontWeight: 600, color: "#475569" }}>
-                  Penyebab & Rujukan IK
+                  Rujukan
                 </th>
                 <th style={{ padding: "12px 16px", fontSize: "12px", fontWeight: 600, color: "#475569" }}>
                   Status
@@ -993,18 +947,32 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                       color: "#94a3b8",
                     }}
                   >
-                    Tidak ada data peninjauan peralatan yang cocok dengan filter.
+                    {loadingList
+                      ? "Memuat data peninjauan..."
+                      : listError
+                        ? <span style={{ color: "#b91c1c" }}>{listError}</span>
+                        : reviews.length === 0
+                          ? "Belum ada peralatan dalam peninjauan."
+                          : "Tidak ada data peninjauan peralatan yang cocok dengan filter."}
                   </td>
                 </tr>
               ) : (
                 paginatedReviews.map((rev) => {
-                  const meta = STATUS_META[rev.status_tinjauan] || STATUS_META.TAHAP_2_EVALUASI_LOG;
-                  const impactedCount = rev.usage_logs.filter(isLogImpacted).length;
+                  const meta = STATUS_META[rev.status_tinjauan] || {
+                    label: rev.status_label || rev.status_tinjauan,
+                    color: "#475569",
+                    bg: "#f1f5f9",
+                    border: "#e2e8f0",
+                  };
+                  const p = rev.peralatan || {};
+                  const statusAlatStyle = getStatusAlatStyle(p.status_alat);
+                  const isBelumDibuka = rev.status_tinjauan === "BELUM_DIBUKA";
                   const isPending = rev.status_tinjauan !== "SELESAI";
+                  const isLoadingDetail = loadingDetailId === rev.id;
 
                   return (
                     <tr
-                      key={rev.id}
+                      key={rev.id ? `kasus-${rev.id}` : `alat-${p.id}`}
                       style={{
                         borderBottom: "1px solid #e2e8f0",
                         background: isPending ? "#fffbeb" : "#ffffff",
@@ -1012,38 +980,27 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                     >
                       {/* 1. Kode & Tanggal */}
                       <td style={{ padding: "12px 16px", verticalAlign: "top" }}>
-                        <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "13px" }}>
-                          {rev.kode_tinjauan}
+                        <div style={{ fontWeight: 700, color: isBelumDibuka ? "#94a3b8" : "#0f172a", fontSize: "13px", fontStyle: isBelumDibuka ? "italic" : "normal" }}>
+                          {rev.kode_tinjauan || "Belum ada kasus"}
                         </div>
                         <div style={{ fontSize: "11px", color: "#64748b", marginTop: 2 }}>
-                          Masuk: {rev.tanggal_masuk}
+                          {isBelumDibuka
+                            ? `Do Not Use sejak: ${formatTanggal(p.tgl_do_not_use)}`
+                            : `Masuk: ${formatTanggal(rev.tanggal_masuk)}`}
                         </div>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            marginTop: 4,
-                            fontSize: "10.5px",
-                            fontWeight: 700,
-                            padding: "2px 7px",
-                            borderRadius: 6,
-                            background: rev.do_not_use_dihapus ? "#dcfce7" : "#fee2e2",
-                            color: rev.do_not_use_dihapus ? "#166534" : "#991b1b",
-                          }}
-                        >
-                          {rev.status_alat}
-                        </span>
                       </td>
 
                       {/* 2. Peralatan */}
                       <td style={{ padding: "12px 16px", verticalAlign: "top" }}>
                         <div style={{ fontWeight: 600, color: "#0f172a", fontSize: "13px" }}>
-                          {rev.peralatan.nama_peralatan}
+                          {p.nama_peralatan || "-"}
                         </div>
                         <div style={{ fontSize: "11.5px", color: "#475569", marginTop: 2 }}>
-                          <code>{rev.peralatan.nomor_aset}</code> &bull; SN: {rev.peralatan.nomor_seri}
+                          <code>{p.nomor_aset || "-"}</code> &bull; SN: {p.nomor_seri || "-"}
                         </div>
                         <div style={{ fontSize: "11px", color: "#64748b", marginTop: 2 }}>
-                          {rev.peralatan.lab} ({rev.peralatan.ruangan})
+                          {p.lab || "-"}
+                          {p.ruangan ? ` (${p.ruangan})` : ""}
                         </div>
                       </td>
 
@@ -1062,58 +1019,53 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                             marginBottom: 4,
                           }}
                         >
-                          Pemicu {rev.pemicu_kode}
+                          {rev.pemicu_kode ? `Pemicu ${rev.pemicu_kode}` : "Pemicu belum ditentukan"}
                         </span>
-                        <div style={{ fontSize: "11.5px", color: "#334155", lineHeight: 1.35 }}>
-                          {rev.pemicu_detail}
-                        </div>
+                        {rev.pemicu_kode && (
+                          <div style={{ fontSize: "11.5px", fontWeight: 600, color: "#7f1d1d", lineHeight: 1.35 }}>
+                            {getPemicuLabel(rev)}
+                          </div>
+                        )}
+                        {rev.pemicu_detail && (
+                          <div style={{ fontSize: "11.5px", color: "#334155", lineHeight: 1.35, marginTop: 2 }}>
+                            {rev.pemicu_detail}
+                          </div>
+                        )}
                       </td>
 
-                      {/* 4. Evaluasi Log */}
+                      {/* 4. Status Alat (apa adanya dari backend) */}
                       <td style={{ padding: "12px 16px", verticalAlign: "top" }}>
-                        <div style={{ fontSize: "12px", fontWeight: 600, color: "#0f172a" }}>
-                          {rev.usage_logs.length} Baris Log Diperiksa
-                        </div>
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
-                          <span
-                            style={{
-                              fontSize: "11px",
-                              fontWeight: 700,
-                              padding: "2px 8px",
-                              borderRadius: 10,
-                              background: impactedCount > 0 ? "#fee2e2" : "#f1f5f9",
-                              color: impactedCount > 0 ? "#b91c1c" : "#64748b",
-                            }}
-                          >
-                            {impactedCount} Terdampak
-                          </span>
-                          <span
-                            style={{
-                              fontSize: "11px",
-                              fontWeight: 700,
-                              padding: "2px 8px",
-                              borderRadius: 10,
-                              background: "#dcfce7",
-                              color: "#166534",
-                            }}
-                          >
-                            {rev.usage_logs.length - impactedCount} Tidak Terdampak
-                          </span>
-                        </div>
+                        <span
+                          style={{
+                            display: "inline-block",
+                            fontSize: "11px",
+                            fontWeight: 700,
+                            padding: "2px 8px",
+                            borderRadius: 6,
+                            background: statusAlatStyle.bg,
+                            color: statusAlatStyle.color,
+                          }}
+                        >
+                          {p.status_alat || "-"}
+                        </span>
+                        {p.status_verifikasi && (
+                          <div style={{ fontSize: "11px", color: "#64748b", marginTop: 4 }}>
+                            Verifikasi: {p.status_verifikasi}
+                          </div>
+                        )}
                       </td>
 
-                      {/* 5. Penyebab & Rujukan IK */}
+                      {/* 5. Rujukan */}
                       <td style={{ padding: "12px 16px", verticalAlign: "top" }}>
-                        <div style={{ fontSize: "12px", color: "#0f172a" }}>
-                          Penyebab:{" "}
-                          <strong>{rev.sebab_penyimpangan || "Belum ditetapkan"}</strong>
-                        </div>
-                        <div style={{ fontSize: "11px", color: "#475569", marginTop: 3 }}>
-                          Rujukan:{" "}
-                          <span style={{ fontWeight: 600, color: "#991b1b" }}>
-                            {rev.rujukan_ik || "-"}
-                          </span>
-                        </div>
+                        <span
+                          style={{
+                            fontSize: "12px",
+                            fontWeight: rev.rujukan_label ? 600 : 400,
+                            color: rev.rujukan_label ? "#991b1b" : "#94a3b8",
+                          }}
+                        >
+                          {rev.rujukan_label || "Belum ditetapkan"}
+                        </span>
                       </td>
 
                       {/* 6. Status */}
@@ -1146,10 +1098,33 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                             alignItems: "center",
                           }}
                         >
+                          {isBelumDibuka ? (
+                            userIsPengelola ? (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => handleOpenBuka(rev)}
+                                style={{
+                                  width: "126px",
+                                  justifyContent: "center",
+                                  fontSize: "12px",
+                                  height: "28px",
+                                }}
+                              >
+                                <ShieldAlert size={13} /> Buka Tinjauan
+                              </button>
+                            ) : (
+                              <span style={{ fontSize: "11.5px", color: "#64748b", maxWidth: 140, lineHeight: 1.35 }}>
+                                Menunggu dibuka Pengelola
+                              </span>
+                            )
+                          ) : (
+                          <>
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
                             onClick={() => handleOpenModal(rev)}
+                            disabled={isLoadingDetail}
                             style={{
                               width: "126px",
                               justifyContent: "center",
@@ -1157,9 +1132,11 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                               height: "28px",
                             }}
                           >
-                            {rev.status_tinjauan === "SELESAI" ? (
+                            {isLoadingDetail ? (
+                              "Memuat..."
+                            ) : rev.status_tinjauan === "SELESAI" ? (
                               <>
-                                <Eye size={13} /> Detail F/011
+                                <Eye size={13} /> Detail
                               </>
                             ) : (
                               <>
@@ -1170,7 +1147,7 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
-                            onClick={() => handlePrintReport(rev)}
+                            onClick={() => handlePrintFromList(rev)}
                             style={{
                               width: "126px",
                               justifyContent: "center",
@@ -1182,8 +1159,10 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                               fontWeight: 600,
                             }}
                           >
-                            <Printer size={13} /> Cetak F/011
+                            <Printer size={13} /> Cetak
                           </button>
+                          </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1203,12 +1182,12 @@ export default function EquipmentReviewManagement({ onNavigate }) {
         />
       </div>
 
-      {/* 6. MODAL FORMULIR PENINJAUAN PERALATAN (TLKM13/F/011) */}
+      {/* 6. MODAL LEMBAR PENINJAUAN PERALATAN */}
       {selectedReview &&
         createPortal(
           <div
             className="modal-overlay"
-            onClick={() => setSelectedReviewId(null)}
+            onClick={closeModal}
           >
             <div
               className="modal"
@@ -1247,14 +1226,15 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                     className="page-subtitle"
                     style={{ margin: "4px 0 0", fontSize: "var(--text-xs)" }}
                   >
-                    {selectedReview.peralatan.nama_peralatan} ({selectedReview.peralatan.nomor_aset}) &bull;{" "}
-                    {selectedReview.peralatan.lab}
+                    {selectedReview.peralatan?.nama_peralatan} ({selectedReview.peralatan?.nomor_aset}) &bull;{" "}
+                    {selectedReview.peralatan?.lab}
+                    {selectedReview.peralatan?.ruangan ? ` — ${selectedReview.peralatan.ruangan}` : ""}
                   </p>
                 </div>
                 <button
                   type="button"
                   className="modal-close"
-                  onClick={() => setSelectedReviewId(null)}
+                  onClick={closeModal}
                   aria-label="Tutup"
                 >
                   <X size={18} />
@@ -1263,7 +1243,35 @@ export default function EquipmentReviewManagement({ onNavigate }) {
 
               {/* Modal Body */}
               <div className="modal-body" style={{ overflowY: "auto", padding: "var(--sp-4)" }}>
-                {/* Ringkasan Pemicu (T1-T10) & Bukti Hasil Verifikasi */}
+                {/* Laporan dikembalikan Manager Lab: tampilkan alasannya */}
+                {TAHAP_BERJALAN.includes(selectedReview.status_tinjauan) &&
+                  selectedReview.review_at &&
+                  selectedReview.catatan_manager_review && (
+                    <div
+                      style={{
+                        background: "#fffbeb",
+                        border: "1.5px solid #fcd34d",
+                        borderRadius: 10,
+                        padding: "10px 14px",
+                        marginBottom: "var(--sp-4)",
+                        fontSize: "12px",
+                        color: "#78350f",
+                        display: "flex",
+                        gap: 8,
+                        alignItems: "flex-start",
+                      }}
+                    >
+                      <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                      <div>
+                        <strong>Laporan dikembalikan oleh Manager Lab</strong>
+                        {selectedReview.review_oleh?.name ? ` (${selectedReview.review_oleh.name})` : ""}
+                        {` pada ${formatTanggal(selectedReview.review_at)}.`}
+                        <div style={{ marginTop: 2 }}>Catatan: {selectedReview.catatan_manager_review}</div>
+                      </div>
+                    </div>
+                  )}
+
+                {/* Ringkasan Pemicu (T1-T10) & Bukti Kelayakan */}
                 <div
                   style={{
                     background: "#fef2f2",
@@ -1294,20 +1302,20 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                         gap: 6,
                       }}
                     >
-                      <AlertOctagon size={16} /> Pemicu Peninjauan & Bukti Hasil Verifikasi
+                      <AlertOctagon size={16} /> Pemicu Peninjauan & Bukti Kelayakan
                     </div>
                     <span
                       style={{
                         fontSize: "11px",
                         fontWeight: 700,
-                        background: "#ffffff",
-                        color: "#991b1b",
+                        background: getStatusAlatStyle(selectedReview.peralatan?.status_alat).bg,
+                        color: getStatusAlatStyle(selectedReview.peralatan?.status_alat).color,
                         border: "1px solid #fca5a5",
                         padding: "2px 10px",
                         borderRadius: 6,
                       }}
                     >
-                      Status Alat: {selectedReview.status_alat}
+                      Status Alat: {selectedReview.peralatan?.status_alat || "-"}
                     </span>
                   </div>
 
@@ -1331,11 +1339,16 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                         Pemicu (T1 – T10)
                       </div>
                       <div style={{ fontWeight: 700, color: "#991b1b", marginTop: 2 }}>
-                        {getTriggerLabel(selectedReview.pemicu_kode)}
+                        {getPemicuLabel(selectedReview)}
                       </div>
                       <div style={{ color: "#334155", marginTop: 4, lineHeight: 1.4 }}>
-                        {selectedReview.pemicu_detail}
+                        {selectedReview.pemicu_detail || "-"}
                       </div>
+                      {selectedReview.pelapor?.name && (
+                        <div style={{ fontSize: "11px", color: "#64748b", marginTop: 4 }}>
+                          Pelapor: {selectedReview.pelapor.name}
+                        </div>
+                      )}
                     </div>
 
                     <div
@@ -1347,19 +1360,56 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                       }}
                     >
                       <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>
-                        Bukti Hasil Verifikasi Peralatan
+                        Bukti Kelayakan Sah Terakhir
                       </div>
-                      <div style={{ fontWeight: 700, color: "#0f172a", marginTop: 2 }}>
-                        {selectedReview.bukti_verifikasi.kode_verifikasi} &bull;{" "}
-                        {selectedReview.bukti_verifikasi.aktivitas}
-                      </div>
-                      <div style={{ fontSize: "11px", color: "#64748b", marginTop: 2 }}>
-                        Diperiksa: {selectedReview.bukti_verifikasi.tanggal_periksa} oleh{" "}
-                        {selectedReview.bukti_verifikasi.pemeriksa}
-                      </div>
-                      <div style={{ color: "#334155", marginTop: 4, lineHeight: 1.4 }}>
-                        {selectedReview.bukti_verifikasi.ringkasan_temuan}
-                      </div>
+                      {selectedReview.bukti_kelayakan ? (
+                        <>
+                          <div style={{ fontWeight: 700, color: "#0f172a", marginTop: 2 }}>
+                            {selectedReview.bukti_kelayakan.jenis_label || selectedReview.bukti_kelayakan.jenis}
+                          </div>
+                          <div style={{ fontSize: "11px", color: "#64748b", marginTop: 2 }}>
+                            No. {selectedReview.bukti_kelayakan.nomor || "-"} &bull; Tanggal{" "}
+                            {formatTanggal(selectedReview.bukti_kelayakan.tanggal)}
+                          </div>
+                          <div style={{ color: "#334155", marginTop: 4, lineHeight: 1.4 }}>
+                            Tanggal bukti ini menjadi awal rentang log yang dievaluasi.
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ color: "#334155", marginTop: 4, lineHeight: 1.4 }}>
+                          Belum ada bukti kelayakan tercatat; semua peminjaman sebelum kasus dibuka dievaluasi.
+                        </div>
+                      )}
+
+                      {/* Pilih bukti lain dari kandidat (hanya Pengelola di Tahap 2) */}
+                      {canEditStage("TAHAP_2_EVALUASI_LOG") &&
+                        (selectedReview.kandidat_bukti_kelayakan || []).length > 0 && (
+                          <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                            <select
+                              className="form-input"
+                              value={buktiPilihan}
+                              onChange={(e) => setBuktiPilihan(e.target.value)}
+                              aria-label="Pilih bukti kelayakan sah terakhir"
+                              style={{ fontSize: "12px", padding: "4px 8px", flex: 1, minWidth: 180 }}
+                            >
+                              <option value="">-- Ganti bukti kelayakan --</option>
+                              {selectedReview.kandidat_bukti_kelayakan.map((b) => (
+                                <option key={`${b.jenis}:${b.referensi_id}`} value={`${b.jenis}:${b.referensi_id}`}>
+                                  {b.jenis_label || b.jenis} — {b.nomor || "tanpa nomor"} ({formatTanggal(b.tanggal)})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={handleGantiBukti}
+                              disabled={!buktiPilihan || saving}
+                              style={{ fontSize: "12px" }}
+                            >
+                              Gunakan Bukti Ini
+                            </button>
+                          </div>
+                        )}
                     </div>
                   </div>
                 </div>
@@ -1457,6 +1507,7 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                 {/* ============================================================== */}
                 {activeTabStage === 2 && (
                   <div>
+                  <fieldset disabled={!canEditStage("TAHAP_2_EVALUASI_LOG") || saving} style={FIELDSET_RESET}>
                     <div
                       style={{
                         display: "flex",
@@ -1470,8 +1521,10 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                       <div>
                         <h4 style={{ margin: 0, fontSize: "14px", color: "#0f172a" }}>
                           Log Pemakaian & Peminjaman Sejak Kondisi Normal Terakhir (
-                          {selectedReview.peralatan.tgl_kondisi_normal_terakhir}) hingga DO NOT USE (
-                          {selectedReview.peralatan.tgl_do_not_use})
+                          {selectedReview.peralatan?.tgl_kondisi_normal_terakhir
+                            ? formatTanggal(selectedReview.peralatan.tgl_kondisi_normal_terakhir)
+                            : "belum ada bukti kelayakan"}
+                          ) hingga Do Not Use ({formatTanggal(selectedReview.peralatan?.tgl_do_not_use)})
                         </h4>
                         <div style={{ fontSize: "12px", color: "#64748b", marginTop: 2 }}>
                           Jawab 3 pertanyaan evaluasi pada setiap baris log. Jika terdapat minimal satu jawaban{" "}
@@ -1482,7 +1535,21 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                     </div>
 
                     <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 16 }}>
-                      {selectedReview.usage_logs.map((log, index) => {
+                      {(selectedReview.usage_logs || []).length === 0 && (
+                        <div
+                          style={{
+                            background: "#f1f5f9",
+                            border: "1px dashed #cbd5e1",
+                            borderRadius: 10,
+                            padding: "12px 14px",
+                            fontSize: "12px",
+                            color: "#64748b",
+                          }}
+                        >
+                          Tidak ada log peminjaman dalam rentang evaluasi.
+                        </div>
+                      )}
+                      {(selectedReview.usage_logs || []).map((log, index) => {
                         const impacted = isLogImpacted(log);
                         return (
                           <div
@@ -1509,7 +1576,7 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                                   #{index + 1} &bull; {log.kode_referensi}
                                 </span>
                                 <span style={{ fontSize: "12px", color: "#475569", marginLeft: 8 }}>
-                                  ({log.tanggal}) &mdash; {log.peminjam}
+                                  ({log.tanggal}) &mdash; {formatPeminjam(log)}
                                 </span>
                                 <div style={{ fontSize: "12px", color: "#334155", marginTop: 2 }}>
                                   Kegiatan: <strong>{log.kegiatan}</strong>
@@ -1648,22 +1715,10 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                         <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a" }}>
                           Pengesahan Lembar Evaluasi Dampak (Pengelola Peralatan)
                         </div>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() =>
-                            updateSelectedReview((r) => ({
-                              ...r,
-                              evaluasi_ttd_pengelola: DUMMY_SIGNATURE_DATA_URL,
-                            }))
-                          }
-                          style={{ fontSize: "11px" }}
-                        >
-                          Isi Cepat TTD Simulasi
-                        </button>
                       </div>
                       <SignatureField
                         label="Tanda Tangan Pengelola Peralatan"
+                        required={false}
                         value={selectedReview.evaluasi_ttd_pengelola}
                         onChange={(sig) =>
                           updateSelectedReview((r) => ({
@@ -1671,14 +1726,17 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                             evaluasi_ttd_pengelola: sig,
                           }))
                         }
-                        savedSignature={DUMMY_SIGNATURE_DATA_URL}
+                        savedSignature={savedSignature}
                         onRestore={() =>
                           updateSelectedReview((r) => ({
                             ...r,
-                            evaluasi_ttd_pengelola: DUMMY_SIGNATURE_DATA_URL,
+                            evaluasi_ttd_pengelola: savedSignature,
                           }))
                         }
                       />
+                      <div style={{ fontSize: "11px", color: "#64748b", marginTop: 4 }}>
+                        Boleh dikosongkan bila akun Anda sudah punya tanda tangan tersimpan di sistem.
+                      </div>
                       <div
                         style={{
                           display: "flex",
@@ -1691,10 +1749,11 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                           className="btn btn-primary"
                           onClick={handleSaveStage2}
                         >
-                          <CheckCircle2 size={15} /> Tandatangani Evaluasi Dampak & Kirim Notifikasi ke Manager Lab
+                          <CheckCircle2 size={15} /> {saving ? "Menyimpan..." : "Tandatangani Evaluasi Dampak"}
                         </button>
                       </div>
                     </div>
+                  </fieldset>
                   </div>
                 )}
 
@@ -1703,7 +1762,8 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                 {/* ============================================================== */}
                 {activeTabStage === 3 && (
                   <div>
-                    {selectedReview.usage_logs.filter(isLogImpacted).length === 0 ? (
+                  <fieldset disabled={!canEditStage("TAHAP_3_TINDAKAN_LAPORAN") || saving} style={FIELDSET_RESET}>
+                    {(selectedReview.usage_logs || []).filter(isLogImpacted).length === 0 ? (
                       <div
                         style={{
                           background: "#f0fdf4",
@@ -1742,11 +1802,11 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                           Penetapan Tindakan per Laporan yang Terdampak
                         </h4>
                         <p style={{ margin: "0 0 12px", fontSize: "12px", color: "#64748b" }}>
-                          Pilih tindakan untuk setiap laporan yang berstatus <strong>TERDAMPAK</strong> (Amandemen, Ditarik, Diganti, atau Diuji ulang), lalu konfirmasi selesai.
+                          Pilih tindakan untuk setiap laporan yang berstatus <strong>TERDAMPAK</strong> (Dibiarkan dengan penjelasan, Amandemen, Ditarik, Diganti, atau Diuji ulang), lalu konfirmasi selesai.
                         </p>
 
                         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 16 }}>
-                          {selectedReview.usage_logs
+                          {(selectedReview.usage_logs || [])
                             .filter(isLogImpacted)
                             .map((log, idx) => (
                               <div
@@ -1768,7 +1828,7 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                                     Laporan Terdampak #{idx + 1}: {log.kode_referensi}
                                   </div>
                                   <div style={{ fontSize: "12px", color: "#334155", marginTop: 2 }}>
-                                    {log.peminjam} &bull; {log.tanggal}
+                                    {formatPeminjam(log)} &bull; {log.tanggal}
                                   </div>
                                   <div style={{ fontSize: "11.5px", color: "#475569", marginTop: 2 }}>
                                     Kegiatan: {log.kegiatan}
@@ -1806,6 +1866,35 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                                       </option>
                                     ))}
                                   </select>
+                                  {log.tindakan_laporan === "DIBIARKAN" && (
+                                    <div style={{ marginTop: 8 }}>
+                                      <label
+                                        style={{
+                                          display: "block",
+                                          fontSize: "11px",
+                                          fontWeight: 700,
+                                          color: "#991b1b",
+                                          marginBottom: 4,
+                                        }}
+                                      >
+                                        Penjelasan <span style={{ color: "#dc2626" }}>*</span>
+                                      </label>
+                                      <textarea
+                                        rows={2}
+                                        className="form-input"
+                                        value={log.keterangan_tindakan || ""}
+                                        onChange={(e) =>
+                                          handleUpdateLogAnswer(
+                                            log.id,
+                                            "keterangan_tindakan",
+                                            e.target.value,
+                                          )
+                                        }
+                                        placeholder="Jelaskan mengapa laporan ini dibiarkan, mis. selisih masih dalam ketidakpastian laporan..."
+                                        style={{ fontSize: "12px" }}
+                                      />
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             ))}
@@ -1817,24 +1906,26 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                             className="btn btn-primary"
                             onClick={handleSaveStage3}
                           >
-                            <CheckCircle2 size={15} /> Konfirmasi Tindakan Laporan Selesai
+                            <CheckCircle2 size={15} /> {saving ? "Menyimpan..." : "Konfirmasi Tindakan Laporan Selesai"}
                           </button>
                         </div>
                       </div>
                     )}
+                  </fieldset>
                   </div>
                 )}
 
                 {/* ============================================================== */}
-                {/* TAB 4: PENETAPAN SEBAB PENYIMPANGAN & STATUS DO NOT USE        */}
+                {/* TAB 4: PENETAPAN SEBAB PENYIMPANGAN                            */}
                 {/* ============================================================== */}
                 {activeTabStage === 4 && (
                   <div>
+                  <fieldset disabled={!canEditStage("TAHAP_4_SEBAB_PENYIMPANGAN") || saving} style={FIELDSET_RESET}>
                     <h4 style={{ margin: "0 0 4px", fontSize: "14px", color: "#0f172a" }}>
                       Penetapan Sebab Penyimpangan
                     </h4>
                     <p style={{ margin: "0 0 12px", fontSize: "12px", color: "#64748b" }}>
-                      Pilih sumber penyebab penyimpangan. Sesuai flowchart: jika <strong>Penyebab = Alat</strong> maka isi tingkat ketidaksesuaian; jika <strong>bukan Alat</strong> maka isi alasan pelepasan dan status <strong>DO NOT USE</strong> dihapus.
+                      Pilih sumber penyebab penyimpangan. Sesuai flowchart: jika <strong>Penyebab = Alat</strong> maka isi tingkat ketidaksesuaian; jika <strong>bukan Alat</strong> maka isi alasan pelepasan. Status alat <strong>tidak berubah</strong> di tahap ini: tetap Do Not Use sampai Manager Lab menyetujui laporan dan alat lolos verifikasi.
                     </p>
 
                     <div
@@ -1850,16 +1941,18 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                         return (
                           <div
                             key={item.value}
-                            onClick={() =>
+                            onClick={() => {
+                              // div tidak ikut dinonaktifkan oleh fieldset, jadi cek manual.
+                              if (!canEditStage("TAHAP_4_SEBAB_PENYIMPANGAN") || saving) return;
                               updateSelectedReview((r) => ({
                                 ...r,
                                 sebab_penyimpangan: item.value,
-                              }))
-                            }
+                              }));
+                            }}
                             style={{
                               padding: "12px",
                               borderRadius: 10,
-                              cursor: "pointer",
+                              cursor: canEditStage("TAHAP_4_SEBAB_PENYIMPANGAN") ? "pointer" : "default",
                               border: selected
                                 ? "2px solid #e30613"
                                 : "1px solid #cbd5e1",
@@ -1917,7 +2010,7 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                             marginBottom: 10,
                           }}
                         >
-                          Cabang Flowchart: Penyebab = Alat (Status DO NOT USE Tetap Berlaku)
+                          Cabang Flowchart: Penyebab = Alat
                         </div>
                         <div
                           style={{
@@ -2004,7 +2097,7 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                               marginBottom: 6,
                             }}
                           >
-                            Cabang Flowchart: Penyebab Bukan Alat ({selectedReview.sebab_penyimpangan}) — Status DO NOT USE Dihapus
+                            Cabang Flowchart: Penyebab Bukan Alat ({selectedReview.sebab_penyimpangan}) — Rujukan otomatis Verifikasi Peralatan
                           </div>
                           <label
                             style={{
@@ -2015,7 +2108,7 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                               marginBottom: 4,
                             }}
                           >
-                            Alasan Pelepasan & Penghapusan Status DO NOT USE{" "}
+                            Alasan Pelepasan{" "}
                             <span style={{ color: "#dc2626" }}>*</span>
                           </label>
                           <textarea
@@ -2054,22 +2147,10 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                         <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a" }}>
                           Pengesahan Keputusan Penyebab Penyimpangan
                         </div>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() =>
-                            updateSelectedReview((r) => ({
-                              ...r,
-                              keputusan_penyebab_ttd: DUMMY_SIGNATURE_DATA_URL,
-                            }))
-                          }
-                          style={{ fontSize: "11px" }}
-                        >
-                          Isi Cepat TTD Simulasi
-                        </button>
                       </div>
                       <SignatureField
                         label="Tanda Tangan Keputusan Penyebab"
+                        required={false}
                         value={selectedReview.keputusan_penyebab_ttd}
                         onChange={(sig) =>
                           updateSelectedReview((r) => ({
@@ -2077,39 +2158,67 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                             keputusan_penyebab_ttd: sig,
                           }))
                         }
-                        savedSignature={DUMMY_SIGNATURE_DATA_URL}
+                        savedSignature={savedSignature}
                         onRestore={() =>
                           updateSelectedReview((r) => ({
                             ...r,
-                            keputusan_penyebab_ttd: DUMMY_SIGNATURE_DATA_URL,
+                            keputusan_penyebab_ttd: savedSignature,
                           }))
                         }
                       />
+                      <div style={{ fontSize: "11px", color: "#64748b", marginTop: 4 }}>
+                        Boleh dikosongkan bila akun Anda sudah punya tanda tangan tersimpan di sistem.
+                      </div>
                       <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
                         <button
                           type="button"
                           className="btn btn-primary"
                           onClick={handleSaveStage4}
                         >
-                          <CheckCircle2 size={15} /> Rekam Keputusan Penyebab & Lanjut ke Tindak Lanjut
+                          <CheckCircle2 size={15} /> {saving ? "Menyimpan..." : "Rekam Keputusan Penyebab & Lanjut ke Tindak Lanjut"}
                         </button>
                       </div>
                     </div>
+                  </fieldset>
                   </div>
                 )}
 
                 {/* ============================================================== */}
-                {/* TAB 5: TINDAK LANJUT KOREKTIF, RUJUKAN IK & REVIEW MANAGER LAB */}
+                {/* TAB 5: TINDAK LANJUT (PENGELOLA) & REVIEW MANAGER LAB          */}
                 {/* ============================================================== */}
-                {activeTabStage === 5 && (
+                {activeTabStage === 5 && (() => {
+                  const isCauseAlat = selectedReview.sebab_penyimpangan === "Alat";
+                  const canEdit5 = canEditStage("TAHAP_5_TINDAK_LANJUT");
+                  const sudahDiajukan = ["MENUNGGU_REVIEW_MANAGER", "SELESAI"].includes(
+                    selectedReview.status_tinjauan,
+                  );
+                  const canReview =
+                    Boolean(selectedReview.akses?.manager) &&
+                    selectedReview.status_tinjauan === "MENUNGGU_REVIEW_MANAGER";
+                  const rujukanTampil =
+                    selectedReview.rujukan_label ||
+                    computeRujukanLabel(
+                      selectedReview.alat_masih_digunakan,
+                      selectedReview.alat_diperbaiki,
+                      selectedReview.sebab_penyimpangan,
+                    );
+                  const radioLabel = (enabled) => ({
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    cursor: enabled ? "pointer" : "not-allowed",
+                  });
+
+                  return (
                   <div>
                     <h4 style={{ margin: "0 0 4px", fontSize: "14px", color: "#0f172a" }}>
-                      Keputusan Tindakan Korektif, Rujukan Prosedur (IK), & Review Laporan
+                      Keputusan Tindakan Korektif, Jalur Keluar, & Review Laporan
                     </h4>
                     <p style={{ margin: "0 0 14px", fontSize: "12px", color: "#64748b" }}>
-                      Tentukan usulan tindakan korektif dan status kelanjutan penggunaan peralatan untuk menetapkan prosedur tindak lanjut secara otomatis.
+                      Pengelola menentukan usulan tindakan korektif dan kelanjutan penggunaan peralatan, lalu mengajukan laporan ke Manager Lab untuk direview.
                     </p>
 
+                    <fieldset disabled={!canEdit5 || saving} style={FIELDSET_RESET}>
                     <div
                       style={{
                         display: "grid",
@@ -2128,12 +2237,13 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                         }}
                       >
                         <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a", marginBottom: 8 }}>
-                          1. Mengusulkan Tindakan Korektif?
+                          1. Mengusulkan Tindakan Korektif? <span style={{ color: "#dc2626" }}>*</span>
                         </div>
                         <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: "12px" }}>
-                          <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                          <label style={radioLabel(canEdit5)}>
                             <input
                               type="radio"
+                              name="usulan_korektif"
                               checked={selectedReview.usulan_korektif === "YA"}
                               onChange={() =>
                                 updateSelectedReview((r) => ({ ...r, usulan_korektif: "YA" }))
@@ -2141,9 +2251,16 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                             />
                             <strong>Ya</strong> — Usulkan tindakan korektif
                           </label>
-                          <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                          <label
+                            style={{
+                              ...radioLabel(canEdit5 && !selectedReview.korektif_wajib),
+                              color: selectedReview.korektif_wajib ? "#94a3b8" : undefined,
+                            }}
+                          >
                             <input
                               type="radio"
+                              name="usulan_korektif"
+                              disabled={Boolean(selectedReview.korektif_wajib)}
                               checked={selectedReview.usulan_korektif === "TIDAK_PENGECUALIAN"}
                               onChange={() =>
                                 updateSelectedReview((r) => ({
@@ -2155,6 +2272,22 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                             <strong>Tidak (Dengan Pengecualian)</strong>
                           </label>
                         </div>
+
+                        {selectedReview.korektif_wajib && (
+                          <div
+                            style={{
+                              marginTop: 8,
+                              fontSize: "11.5px",
+                              color: "#92400e",
+                              background: "#fffbeb",
+                              border: "1px solid #fde68a",
+                              borderRadius: 6,
+                              padding: "6px 8px",
+                            }}
+                          >
+                            Tindakan korektif wajib karena ada laporan yang diamandemen, ditarik, atau diganti.
+                          </div>
+                        )}
 
                         {selectedReview.usulan_korektif === "TIDAK_PENGECUALIAN" && (
                           <div style={{ marginTop: 10 }}>
@@ -2172,7 +2305,7 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                             <textarea
                               rows={2}
                               className="form-input"
-                              value={selectedReview.alasan_tanpa_korektif}
+                              value={selectedReview.alasan_tanpa_korektif || ""}
                               onChange={(e) =>
                                 updateSelectedReview((r) => ({
                                   ...r,
@@ -2186,91 +2319,98 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                         )}
                       </div>
 
-                      {/* Diamond 2 & 3: Apakah alat masih digunakan? -> Apakah alat diperbaiki? */}
-                      <div
-                        style={{
-                          background: "#ffffff",
-                          border: "1px solid #cbd5e1",
-                          borderRadius: 10,
-                          padding: "12px 14px",
-                        }}
-                      >
-                        <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a", marginBottom: 8 }}>
-                          2. Apakah Alat Masih Digunakan?
-                        </div>
-                        <div style={{ display: "flex", gap: 16, fontSize: "12px", marginBottom: 12 }}>
-                          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                            <input
-                              type="radio"
-                              checked={selectedReview.alat_masih_digunakan === "YA"}
-                              onChange={() =>
-                                updateSelectedReview((r) => ({
-                                  ...r,
-                                  alat_masih_digunakan: "YA",
-                                }))
-                              }
-                            />
-                            <strong>Ya (Masih Digunakan)</strong>
-                          </label>
-                          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                            <input
-                              type="radio"
-                              checked={selectedReview.alat_masih_digunakan === "TIDAK"}
-                              onChange={() =>
-                                updateSelectedReview((r) => ({
-                                  ...r,
-                                  alat_masih_digunakan: "TIDAK",
-                                }))
-                              }
-                            />
-                            <strong>Tidak (Hapus Peralatan)</strong>
-                          </label>
-                        </div>
-
-                        {selectedReview.alat_masih_digunakan === "YA" && (
-                          <div
-                            style={{
-                              paddingTop: 10,
-                              borderTop: "1px dashed #cbd5e1",
-                            }}
-                          >
-                            <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a", marginBottom: 8 }}>
-                              3. Apakah Alat Diperbaiki Terlebih Dahulu?
-                            </div>
-                            <div style={{ display: "flex", gap: 16, fontSize: "12px" }}>
-                              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                                <input
-                                  type="radio"
-                                  checked={selectedReview.alat_diperbaiki === "YA"}
-                                  onChange={() =>
-                                    updateSelectedReview((r) => ({
-                                      ...r,
-                                      alat_diperbaiki: "YA",
-                                    }))
-                                  }
-                                />
-                                <strong>Ya (Perlu Perbaikan)</strong>
-                              </label>
-                              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                                <input
-                                  type="radio"
-                                  checked={selectedReview.alat_diperbaiki === "TIDAK"}
-                                  onChange={() =>
-                                    updateSelectedReview((r) => ({
-                                      ...r,
-                                      alat_diperbaiki: "TIDAK",
-                                    }))
-                                  }
-                                />
-                                <strong>Tidak (Langsung Verifikasi)</strong>
-                              </label>
-                            </div>
+                      {/* Diamond 2 & 3: hanya bila penyebab = Alat */}
+                      {isCauseAlat ? (
+                        <div
+                          style={{
+                            background: "#ffffff",
+                            border: "1px solid #cbd5e1",
+                            borderRadius: 10,
+                            padding: "12px 14px",
+                          }}
+                        >
+                          <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a", marginBottom: 8 }}>
+                            2. Apakah Alat Masih Digunakan? <span style={{ color: "#dc2626" }}>*</span>
                           </div>
-                        )}
-                      </div>
-                    </div>
+                          <div style={{ display: "flex", gap: 16, fontSize: "12px", marginBottom: 12 }}>
+                            <label style={radioLabel(canEdit5)}>
+                              <input
+                                type="radio"
+                                name="alat_masih_digunakan"
+                                checked={selectedReview.alat_masih_digunakan === "YA"}
+                                onChange={() =>
+                                  updateSelectedReview((r) => ({ ...r, alat_masih_digunakan: "YA" }))
+                                }
+                              />
+                              <strong>Ya (Masih Digunakan)</strong>
+                            </label>
+                            <label style={radioLabel(canEdit5)}>
+                              <input
+                                type="radio"
+                                name="alat_masih_digunakan"
+                                checked={selectedReview.alat_masih_digunakan === "TIDAK"}
+                                onChange={() =>
+                                  updateSelectedReview((r) => ({
+                                    ...r,
+                                    alat_masih_digunakan: "TIDAK",
+                                    alat_diperbaiki: "",
+                                  }))
+                                }
+                              />
+                              <strong>Tidak (Hapus Peralatan)</strong>
+                            </label>
+                          </div>
 
-                    {/* Kotak Hasil Keputusan Rujukan IK Otomatis */}
+                          {selectedReview.alat_masih_digunakan === "YA" && (
+                            <div style={{ paddingTop: 10, borderTop: "1px dashed #cbd5e1" }}>
+                              <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a", marginBottom: 8 }}>
+                                3. Apakah Alat Diperbaiki Terlebih Dahulu? <span style={{ color: "#dc2626" }}>*</span>
+                              </div>
+                              <div style={{ display: "flex", gap: 16, fontSize: "12px" }}>
+                                <label style={radioLabel(canEdit5)}>
+                                  <input
+                                    type="radio"
+                                    name="alat_diperbaiki"
+                                    checked={selectedReview.alat_diperbaiki === "YA"}
+                                    onChange={() =>
+                                      updateSelectedReview((r) => ({ ...r, alat_diperbaiki: "YA" }))
+                                    }
+                                  />
+                                  <strong>Ya (Perlu Perbaikan)</strong>
+                                </label>
+                                <label style={radioLabel(canEdit5)}>
+                                  <input
+                                    type="radio"
+                                    name="alat_diperbaiki"
+                                    checked={selectedReview.alat_diperbaiki === "TIDAK"}
+                                    onChange={() =>
+                                      updateSelectedReview((r) => ({ ...r, alat_diperbaiki: "TIDAK" }))
+                                    }
+                                  />
+                                  <strong>Tidak (Langsung Verifikasi)</strong>
+                                </label>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div
+                          style={{
+                            background: "#f1f5f9",
+                            border: "1px solid #cbd5e1",
+                            borderRadius: 10,
+                            padding: "12px 14px",
+                            fontSize: "12px",
+                            color: "#64748b",
+                          }}
+                        >
+                          Penyebab bukan alat ({selectedReview.sebab_penyimpangan || "belum ditetapkan"}), jadi pertanyaan kelanjutan penggunaan alat tidak diperlukan. Rujukan otomatis <strong>Verifikasi Peralatan</strong>.
+                        </div>
+                      )}
+                    </div>
+                    </fieldset>
+
+                    {/* Rujukan tindak lanjut */}
                     <div
                       style={{
                         background: "#fff5f5",
@@ -2287,57 +2427,127 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                     >
                       <div>
                         <div style={{ fontSize: "11px", fontWeight: 700, color: "#991b1b", textTransform: "uppercase" }}>
-                          Keputusan Rujukan Prosedur (Sesuai Flowchart)
+                          Rujukan Tindak Lanjut {selectedReview.rujukan_label ? "" : "(pratinjau)"}
                         </div>
                         <div style={{ fontSize: "15px", fontWeight: 800, color: "#0f172a", marginTop: 2 }}>
-                          {computeRujukanIK(
-                            selectedReview.alat_masih_digunakan,
-                            selectedReview.alat_diperbaiki,
-                          )}
+                          {rujukanTampil}
                         </div>
+                        {selectedReview.status_tinjauan === "SELESAI" && (
+                          <div style={{ fontSize: "11.5px", color: "#475569", marginTop: 2 }}>
+                            Status alat sekarang: <strong>{selectedReview.peralatan?.status_alat || "-"}</strong>
+                          </div>
+                        )}
                       </div>
-                      {selectedReview.alat_masih_digunakan === "YA" && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => {
-                            setSelectedReviewId(null);
-                            onNavigate?.("/verifikasi");
-                          }}
-                          style={{ fontSize: "12px" }}
-                        >
-                          Buka Modul Verifikasi (IK/003) <ArrowRight size={13} />
-                        </button>
-                      )}
+                      {selectedReview.status_tinjauan === "SELESAI" &&
+                        selectedReview.rujukan !== "PENGHAPUSAN" && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              closeModal();
+                              onNavigate?.("/verifikasi");
+                            }}
+                            style={{ fontSize: "12px" }}
+                          >
+                            Buka Modul Verifikasi <ArrowRight size={13} />
+                          </button>
+                        )}
                     </div>
 
-                    {/* Catatan Review Laporan oleh Manager Lab */}
-                    <div style={{ marginBottom: 14 }}>
-                      <label
+                    {sudahDiajukan && selectedReview.diajukan_at && (
+                      <div style={{ fontSize: "11.5px", color: "#64748b", marginBottom: 12 }}>
+                        Diajukan ke Manager Lab
+                        {selectedReview.diajukan_oleh?.name ? ` oleh ${selectedReview.diajukan_oleh.name}` : ""} pada{" "}
+                        {formatTanggal(selectedReview.diajukan_at)}.
+                      </div>
+                    )}
+
+                    {/* Review Manager Lab */}
+                    {canReview && (
+                      <div
                         style={{
-                          display: "block",
-                          fontSize: "12px",
-                          fontWeight: 700,
-                          color: "#0f172a",
-                          marginBottom: 4,
+                          background: "#f8fafc",
+                          border: "1px solid #cbd5e1",
+                          borderRadius: 10,
+                          padding: "14px",
+                          marginBottom: 14,
                         }}
                       >
-                        Catatan Review Laporan Akhir (Manager Lab)
-                      </label>
-                      <textarea
-                        rows={2}
-                        className="form-input"
-                        value={selectedReview.catatan_manager_review}
-                        onChange={(e) =>
-                          updateSelectedReview((r) => ({
-                            ...r,
-                            catatan_manager_review: e.target.value,
-                          }))
-                        }
-                        placeholder="Catatan persetujuan / arahan Manager Lab setelah mereview laporan peninjauan F/011..."
-                        style={{ fontSize: "12px" }}
-                      />
-                    </div>
+                        <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a", marginBottom: 8 }}>
+                          Review Laporan oleh Manager Lab
+                        </div>
+                        <fieldset disabled={saving} style={FIELDSET_RESET}>
+                          <label
+                            style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#0f172a", marginBottom: 4 }}
+                          >
+                            Catatan Review <span style={{ fontWeight: 400, color: "#64748b" }}>(wajib bila dikembalikan)</span>
+                          </label>
+                          <textarea
+                            rows={2}
+                            className="form-input"
+                            value={reviewForm.catatan}
+                            onChange={(e) => setReviewForm((f) => ({ ...f, catatan: e.target.value }))}
+                            placeholder="Catatan persetujuan, atau alasan laporan dikembalikan..."
+                            style={{ fontSize: "12px", marginBottom: 10 }}
+                          />
+
+                          <label
+                            style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#0f172a", marginBottom: 4 }}
+                          >
+                            Kembalikan ke Tahap <span style={{ fontWeight: 400, color: "#64748b" }}>(wajib bila dikembalikan)</span>
+                          </label>
+                          <select
+                            className="form-input"
+                            value={reviewForm.kembali_ke_tahap}
+                            onChange={(e) => setReviewForm((f) => ({ ...f, kembali_ke_tahap: e.target.value }))}
+                            style={{ fontSize: "12px", marginBottom: 10 }}
+                          >
+                            <option value="">-- Pilih tahap yang harus diperbaiki --</option>
+                            {KEMBALI_KE_TAHAP_OPTIONS.filter(
+                              (opt) => !opt.butuhTerdampak || selectedReview.jumlah_terdampak > 0,
+                            ).map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+
+                          <SignatureField
+                            label="Tanda Tangan Manager Lab (wajib bila disetujui)"
+                            required={false}
+                            value={reviewForm.ttd}
+                            onChange={(sig) => setReviewForm((f) => ({ ...f, ttd: sig }))}
+                            savedSignature={savedSignature}
+                            onRestore={() => setReviewForm((f) => ({ ...f, ttd: savedSignature }))}
+                          />
+                          <div style={{ fontSize: "11px", color: "#64748b", marginTop: 4 }}>
+                            Tanda tangan boleh dikosongkan bila akun Anda sudah punya tanda tangan tersimpan di sistem.
+                          </div>
+                        </fieldset>
+                      </div>
+                    )}
+
+                    {/* Hasil review terakhir (setelah selesai) */}
+                    {selectedReview.status_tinjauan === "SELESAI" && (
+                      <div
+                        style={{
+                          background: "#f0fdf4",
+                          border: "1px solid #86efac",
+                          borderRadius: 10,
+                          padding: "10px 14px",
+                          marginBottom: 14,
+                          fontSize: "12px",
+                          color: "#166534",
+                        }}
+                      >
+                        Disetujui Manager Lab
+                        {selectedReview.review_oleh?.name ? ` (${selectedReview.review_oleh.name})` : ""}
+                        {selectedReview.review_at ? ` pada ${formatTanggal(selectedReview.review_at)}` : ""}.
+                        {selectedReview.catatan_manager_review && (
+                          <div style={{ marginTop: 2 }}>Catatan: {selectedReview.catatan_manager_review}</div>
+                        )}
+                      </div>
+                    )}
 
                     <div
                       style={{
@@ -2359,32 +2569,179 @@ export default function EquipmentReviewManagement({ onNavigate }) {
                           fontWeight: 600,
                         }}
                       >
-                        <Printer size={15} /> Cetak Laporan F/011
+                        <Printer size={15} /> Cetak Lembar Peninjauan
                       </button>
 
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={handleSaveStage5}
-                      >
-                        <CheckCircle2 size={15} /> Konfirmasi Review Manager Lab & Selesai
-                      </button>
+                      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                        {canEdit5 && (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={handleSaveStage5}
+                            disabled={saving}
+                          >
+                            <FileCheck size={15} /> {saving ? "Mengajukan..." : "Ajukan ke Manager Lab"}
+                          </button>
+                        )}
+                        {canReview && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              onClick={() => handleReview(false)}
+                              disabled={saving}
+                            >
+                              <RotateCcw size={15} /> Kembalikan ke Pengelola
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              onClick={() => handleReview(true)}
+                              disabled={saving}
+                            >
+                              <CheckCircle2 size={15} /> {saving ? "Menyimpan..." : "Setujui Laporan"}
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
-                )}
+                  );
+                })()}
               </div>
 
               {/* Modal Footer */}
               <div className="modal-footer verification-review-footer">
                 <div style={{ fontSize: "11.5px", color: "#64748b", marginRight: "auto" }}>
-                  Formulir: <strong>TLKM13/F/011</strong> &bull; Klik tab tahapan di atas untuk mengecek simulasi setiap langkah flowchart.
+                  Lembar Peninjauan Peralatan (TLKM13/IK/014) &bull; Klik tab tahapan untuk melihat isian setiap langkah.
                 </div>
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setSelectedReviewId(null)}
+                  onClick={closeModal}
                 >
                   Tutup
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* DIALOG BUKA TINJAUAN (baris BELUM_DIBUKA) */}
+      {bukaTarget &&
+        createPortal(
+          <div className="modal-overlay" onClick={() => !saving && setBukaTarget(null)}>
+            <div
+              className="modal"
+              onClick={(e) => e.stopPropagation()}
+              style={{ maxWidth: "560px", width: "94%" }}
+            >
+              <div className="modal-header">
+                <div>
+                  <h3 className="modal-title" style={{ margin: 0 }}>
+                    Buka Tinjauan Peralatan
+                  </h3>
+                  <p className="page-subtitle" style={{ margin: "4px 0 0", fontSize: "var(--text-xs)" }}>
+                    {bukaTarget.peralatan?.nama_peralatan} ({bukaTarget.peralatan?.nomor_aset}) &bull;{" "}
+                    {bukaTarget.peralatan?.lab}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="modal-close"
+                  onClick={() => setBukaTarget(null)}
+                  disabled={saving}
+                  aria-label="Tutup"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="modal-body" style={{ padding: "var(--sp-4)", fontSize: "12px" }}>
+                {bukaTarget.pemicu_detail && (
+                  <div
+                    style={{
+                      background: "#fef2f2",
+                      border: "1px solid #fecaca",
+                      borderRadius: 8,
+                      padding: "8px 10px",
+                      marginBottom: 12,
+                      color: "#7f1d1d",
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {bukaTarget.pemicu_detail}
+                  </div>
+                )}
+
+                <label style={{ display: "block", fontWeight: 600, color: "#0f172a", marginBottom: 4 }}>
+                  Kode Pemicu (T1–T10) {!bukaTarget.pemicu_kode && <span style={{ color: "#dc2626" }}>*</span>}
+                </label>
+                {bukaTarget.pemicu_kode ? (
+                  <div
+                    className="form-input"
+                    style={{ background: "#f1f5f9", color: "#64748b", marginBottom: 12 }}
+                  >
+                    {getPemicuLabel(bukaTarget)} (ditentukan otomatis)
+                  </div>
+                ) : (
+                  <>
+                    <select
+                      className="form-input"
+                      value={bukaForm.pemicu_kode}
+                      onChange={(e) => setBukaForm((f) => ({ ...f, pemicu_kode: e.target.value }))}
+                      disabled={saving}
+                      style={{ fontSize: "12px", marginBottom: 12 }}
+                    >
+                      <option value="">-- Pilih kode pemicu --</option>
+                      {TRIGGER_OPTIONS.map((t) => (
+                        <option key={t.code} value={t.code}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <label style={{ display: "block", fontWeight: 600, color: "#0f172a", marginBottom: 4 }}>
+                      Uraian Pemicu{" "}
+                      {bukaTarget.verifikasi_id ? (
+                        <span style={{ fontWeight: 400, color: "#64748b" }}>(opsional, ditambahkan ke uraian verifikasi)</span>
+                      ) : (
+                        <span style={{ color: "#dc2626" }}>*</span>
+                      )}
+                    </label>
+                    <textarea
+                      rows={3}
+                      className="form-input"
+                      value={bukaForm.pemicu_detail}
+                      onChange={(e) => setBukaForm((f) => ({ ...f, pemicu_detail: e.target.value }))}
+                      disabled={saving}
+                      placeholder="Uraikan temuan yang menjadi pemicu peninjauan..."
+                      style={{ fontSize: "12px" }}
+                    />
+                  </>
+                )}
+                <div style={{ marginTop: 10, color: "#64748b", lineHeight: 1.4 }}>
+                  Setelah dibuka, kasus masuk Tahap 2 (Evaluasi Dampak Log) dan semua Pengelola di lab pemilik alat mendapat notifikasi.
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setBukaTarget(null)}
+                  disabled={saving}
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleSubmitBuka}
+                  disabled={saving}
+                >
+                  <ShieldAlert size={15} /> {saving ? "Membuka..." : "Buka Tinjauan"}
                 </button>
               </div>
             </div>

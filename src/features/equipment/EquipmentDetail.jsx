@@ -765,6 +765,7 @@ export default function EquipmentDetail({
     perpindahan: "Log Perpindahan",
     penggunaan: "Log Penggunaan",
     pemeriksaan: "Log Pemeriksaan Berkala",
+    peninjauan: "Log Peninjauan",
   };
   const activeLogEntries =
     selectedLogType === "verifikasi"
@@ -1150,7 +1151,7 @@ export default function EquipmentDetail({
             className="btn btn-primary btn-sm"
             onClick={() => setUsageModalOpen(true)}
             disabled={!canUseEquipment}
-            title={!canUseEquipment ? "Penggunaan hanya diizinkan untuk status Aktif, Karantina, atau Dipinjam." : "Catat penggunaan peralatan"}
+            title={!canUseEquipment ? "Penggunaan hanya diizinkan untuk status Aktif atau Dipinjam." : "Catat penggunaan peralatan"}
           >
             <Activity size={14} /> Gunakan
           </button>
@@ -1215,7 +1216,10 @@ export default function EquipmentDetail({
 
       <EquipmentUsageModal
         equipment={peralatan}
-        defaultLocation={room?.nama_ruangan || room?.nama || ""}
+        laboratories={references.labs}
+        rooms={references.rooms}
+        defaultLabId={labId ?? lab?.id ?? ""}
+        defaultRoomId={peralatan.ruangan_id ?? room?.id ?? ""}
         canUse={canUseEquipment}
         isOpen={usageModalOpen}
         onClose={() => setUsageModalOpen(false)}

@@ -33,6 +33,7 @@ import {
   FileSignature,
   RotateCcw,
   History,
+  ChevronDown,
 } from "lucide-react";
 import {
   getCurrentUser,
@@ -46,7 +47,9 @@ import WorkflowGuide from "../../shared/components/ui/WorkflowGuide.jsx";
 import TableFilters from "../../shared/components/ui/TableFilters.jsx";
 import Pagination, { usePagination } from "../../shared/components/ui/Pagination.jsx";
 import { useToast } from "../../app/providers/ToastContext.jsx";
+import { useLiveRefresh } from "../../shared/lib/liveSync.js";
 import {
+  exportLoanF005Pdf,
   exportLoanF006Pdf,
   exportLoanF006Word,
 } from "../../shared/lib/loanPdf.js";
@@ -1184,6 +1187,49 @@ export default function LoanApproval({ onNavigate }) {
   const [isLogbookLoading, setIsLogbookLoading] = useState(false);
   const [logbookError, setLogbookError] = useState(null);
   const [expandedLoanLogId, setExpandedLoanLogId] = useState(null);
+  // Menu dropdown cetak PDF di kolom Aksi tabel (khusus peminjaman eksternal)
+  const [pdfMenuState, setPdfMenuState] = useState(null);
+  const pdfMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!pdfMenuState) return undefined;
+    function handleOutsideClick(event) {
+      if (pdfMenuRef.current?.contains(event.target)) return;
+      if (event.target?.closest?.("[data-pdf-menu-trigger='true']")) return;
+      setPdfMenuState(null);
+    }
+    function handleKeyDown(event) {
+      if (event.key === "Escape") setPdfMenuState(null);
+    }
+    function handleCloseOnMove() {
+      setPdfMenuState(null);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleCloseOnMove, true);
+    window.addEventListener("resize", handleCloseOnMove);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleCloseOnMove, true);
+      window.removeEventListener("resize", handleCloseOnMove);
+    };
+  }, [pdfMenuState]);
+
+  function handleTogglePdfMenu(event, loan) {
+    if (pdfMenuState?.loan?.id === loan.id) {
+      setPdfMenuState(null);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const openUp = window.innerHeight - rect.bottom < 110;
+    setPdfMenuState({
+      loan,
+      top: openUp ? rect.top - 4 : rect.bottom + 4,
+      right: Math.max(8, window.innerWidth - rect.right),
+      openUp,
+    });
+  }
 
   // Refs untuk navigasi langsung ke form tanpa scroll manual
   const decisionFormRef = useRef(null);
@@ -1474,8 +1520,11 @@ export default function LoanApproval({ onNavigate }) {
   }, []);
 
   // Ambil daftar peminjaman dari Backend
-  const fetchLoans = async () => {
-    setIsLoansLoading(true);
+  // silent: muat ulang di latar belakang (tanpa indikator loading) untuk sinkron otomatis
+  const loansRequestSeq = useRef(0);
+  const fetchLoans = async ({ silent = false } = {}) => {
+    const seq = ++loansRequestSeq.current;
+    if (!silent) setIsLoansLoading(true);
     try {
       const params = {};
       if (roleFilter !== "SEMUA") {
@@ -1489,19 +1538,43 @@ export default function LoanApproval({ onNavigate }) {
         params.status = statusFilter;
       }
       const res = await peminjamanApi.getAll(params);
+      // Abaikan respons lama bila sudah ada permintaan yang lebih baru (mis. filter berganti)
+      if (seq !== loansRequestSeq.current) return;
       if (res?.success && Array.isArray(res.data)) {
         setLoans(res.data);
       }
     } catch (err) {
-      console.warn("Backend peminjaman offline/fallback:", err);
+      if (!silent) console.warn("Backend peminjaman offline/fallback:", err);
     } finally {
-      setIsLoansLoading(false);
+      if (!silent) setIsLoansLoading(false);
     }
   };
 
   useEffect(() => {
     fetchLoans();
   }, [roleFilter, statusFilter]);
+
+  // Sinkron otomatis antar role tanpa Ctrl+R: daftar dimuat ulang tiap 10 detik selama
+  // tab terlihat, saat tab aktif kembali, dan seketika saat tab lain mengubah data peminjaman.
+  // Modal detail yang sedang dibuka ikut diperbarui; form aksi tidak disentuh agar isian tidak hilang.
+  useLiveRefresh(
+    async () => {
+      fetchLoans({ silent: true });
+      const current = selectedLoan;
+      if (!current || modalMode !== "detail" || isNaN(Number(current.id))) return;
+      try {
+        const detailRes = await peminjamanApi.getById(current.id);
+        if (detailRes?.success && detailRes.data) {
+          setSelectedLoan((prev) =>
+            prev && String(prev.id) === String(current.id) ? detailRes.data : prev,
+          );
+        }
+      } catch {
+        // abaikan: dicoba lagi pada siklus berikutnya
+      }
+    },
+    { topics: ["peminjaman"], interval: 10000 },
+  );
 
   // Ambil Catatan Logbook Peralatan dari Backend
   async function fetchLogbook(peralatanId) {
@@ -2538,6 +2611,14 @@ export default function LoanApproval({ onNavigate }) {
           ? lokasiKejadian.trim() || selectedLoan.lokasi_penggunaan || ""
           : "",
         catatan: returnCatatan ? returnCatatan.trim() : "",
+        ttd_pengelola:
+          selectedLoan.serah_terima_keluar?.ttd_pengelola ||
+          selectedLoan.approval_pengelola?.ttd ||
+          "",
+        ttd_peminjam:
+          selectedLoan.serah_terima_keluar?.ttd_peminjam ||
+          selectedLoan.peminjam?.ttd ||
+          "",
       };
 
       const res = await peminjamanApi.pengembalian(selectedLoan.id, payload);
@@ -3307,7 +3388,7 @@ export default function LoanApproval({ onNavigate }) {
                                 isPengelola || isAdmin ? (
                                   <button
                                     type="button"
-                                    className="btn btn-warning btn-sm"
+                                    className="btn btn-sm"
                                     onClick={() =>
                                       handleOpenExtensionReview(loan)
                                     }
@@ -3321,8 +3402,8 @@ export default function LoanApproval({ onNavigate }) {
                                       height: "26px",
                                       whiteSpace: "nowrap",
                                       boxSizing: "border-box",
-                                      background: "#ea580c",
-                                      borderColor: "#c2410c",
+                                      background: "#f59e0b",
+                                      borderColor: "#d97706",
                                       color: "#ffffff",
                                       fontWeight: 600,
                                       boxShadow:
@@ -3434,31 +3515,47 @@ export default function LoanApproval({ onNavigate }) {
                           </button>
 
                           {serahTerimaSelesai(loan) && (
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => exportLoanF006Pdf(loan)}
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  gap: 4,
-                                  fontSize: "11px",
-                                  padding: "4px 8px",
-                                  height: "26px",
-                                  whiteSpace: "nowrap",
-                                  boxSizing: "border-box",
-                                  color: "#1d4ed8",
-                                  borderColor: "#bfdbfe",
-                                  background: "#eff6ff",
-                                  fontWeight: 600,
-                                  boxShadow: "0 1px 2px rgba(0, 0, 0, 0.08)",
-                                }}
-                                title="Cetak Surat Peminjaman Peralatan (TLKM13/F/00X Versi 01)"
-                              >
-                                <Printer size={12} /> PDF
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              data-pdf-menu-trigger="true"
+                              className="btn btn-secondary btn-sm"
+                              onClick={(e) =>
+                                loan.is_eksternal
+                                  ? handleTogglePdfMenu(e, loan)
+                                  : exportLoanF006Pdf(loan)
+                              }
+                              aria-haspopup={loan.is_eksternal ? "menu" : undefined}
+                              aria-expanded={
+                                loan.is_eksternal
+                                  ? pdfMenuState?.loan?.id === loan.id
+                                  : undefined
+                              }
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                gap: 4,
+                                fontSize: "11px",
+                                padding: "4px 8px",
+                                height: "26px",
+                                whiteSpace: "nowrap",
+                                boxSizing: "border-box",
+                                color: "#1d4ed8",
+                                borderColor: "#bfdbfe",
+                                background: "#eff6ff",
+                                fontWeight: 600,
+                                boxShadow: "0 1px 2px rgba(0, 0, 0, 0.08)",
+                              }}
+                              title={
+                                loan.is_eksternal
+                                  ? "Pilih dokumen PDF (Surat Peminjaman / Surat Membawa Peralatan)"
+                                  : "Cetak PDF Surat Peminjaman Peralatan"
+                              }
+                            >
+                              <Printer size={12} /> PDF
+                              {loan.is_eksternal && <ChevronDown size={12} />}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -3632,10 +3729,17 @@ export default function LoanApproval({ onNavigate }) {
                   </div>
 
                   <div
-                    style={{ display: "flex", alignItems: "center", gap: 8 }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      justifyContent: "flex-end",
+                      gap: 8,
+                    }}
                   >
-                    {/* Tombol cetak surat peminjaman hanya setelah serah terima keluar selesai */}
+                    {/* Tombol cetak surat hanya setelah serah terima keluar selesai */}
                     {serahTerimaSelesai(selectedLoan) && (
+                      <>
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
@@ -3652,11 +3756,34 @@ export default function LoanApproval({ onNavigate }) {
                             height: "32px",
                           }}
                           onClick={() => exportLoanF006Pdf(selectedLoan)}
-                          title="Cetak Surat Peminjaman Peralatan (TLKM13/F/00X Versi 01)"
+                          title="Cetak PDF Surat Peminjaman Peralatan"
                         >
-                          <Printer size={14} /> Cetak Surat (PDF)
+                          <Printer size={14} /> Surat Peminjaman (PDF)
                         </button>
-                      )}
+                        {selectedLoan.is_eksternal && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{
+                              fontSize: "12px",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                              fontWeight: 600,
+                              color: "#0f766e",
+                              borderColor: "#99f6e4",
+                              background: "#f0fdfa",
+                              padding: "5px 12px",
+                              height: "32px",
+                            }}
+                            onClick={() => exportLoanF005Pdf(selectedLoan)}
+                            title="Cetak PDF Surat Membawa Peralatan (TLKM13/F/005)"
+                          >
+                            <Printer size={14} /> Surat Membawa (PDF)
+                          </button>
+                        )}
+                      </>
+                    )}
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -3882,8 +4009,8 @@ export default function LoanApproval({ onNavigate }) {
                                   display: "inline-flex",
                                   alignItems: "center",
                                   gap: 6,
-                                  background: "#ea580c",
-                                  borderColor: "#c2410c",
+                                  background: "#f59e0b",
+                                  borderColor: "#d97706",
                                   color: "#ffffff",
                                   fontWeight: 600,
                                   fontSize: "12px",
@@ -7468,7 +7595,7 @@ export default function LoanApproval({ onNavigate }) {
                   </div>
                   {serahTerimaSelesai(selectedLoan) && (
                   <div
-                    style={{ display: "flex", alignItems: "center", gap: 8 }}
+                    style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}
                   >
                     <button
                       type="button"
@@ -7490,8 +7617,36 @@ export default function LoanApproval({ onNavigate }) {
                         })
                       }
                     >
-                      <Printer size={14} /> Cetak PDF
+                      <Printer size={14} />{" "}
+                      {selectedLoan.is_eksternal ? "Surat Peminjaman (PDF)" : "Cetak PDF"}
                     </button>
+                    {selectedLoan.is_eksternal && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
+                          fontWeight: 600,
+                          fontSize: "12px",
+                          padding: "6px 12px",
+                          height: "32px",
+                          color: "#0f766e",
+                          borderColor: "#99f6e4",
+                          background: "#f0fdfa",
+                        }}
+                        title="Cetak PDF Surat Membawa Peralatan (TLKM13/F/005)"
+                        onClick={() =>
+                          exportLoanF005Pdf(selectedLoan, {
+                            checkoutSigPengelola,
+                            checkoutSigPeminjam,
+                          })
+                        }
+                      >
+                        <Printer size={14} /> Surat Membawa (PDF)
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn btn-sm btn-secondary"
@@ -9403,6 +9558,97 @@ export default function LoanApproval({ onNavigate }) {
             document.body,
           );
         })()}
+
+      {/* Dropdown Cetak PDF untuk Peminjaman Eksternal di Kolom Aksi Tabel */}
+      {pdfMenuState &&
+        createPortal(
+          <div
+            ref={pdfMenuRef}
+            role="menu"
+            style={{
+              position: "fixed",
+              top: pdfMenuState.top,
+              right: pdfMenuState.right,
+              transform: pdfMenuState.openUp ? "translateY(-100%)" : "none",
+              zIndex: 1200,
+              minWidth: "215px",
+              background: "#ffffff",
+              border: "1px solid #cbd5e1",
+              borderRadius: "8px",
+              boxShadow: "0 10px 25px rgba(15, 23, 42, 0.14)",
+              padding: "4px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "2px",
+            }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const targetLoan = pdfMenuState.loan;
+                setPdfMenuState(null);
+                exportLoanF006Pdf(targetLoan);
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                width: "100%",
+                padding: "7px 10px",
+                border: "none",
+                borderRadius: "6px",
+                background: "transparent",
+                color: "#1e40af",
+                fontSize: "12px",
+                fontWeight: 600,
+                textAlign: "left",
+                cursor: "pointer",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "#eff6ff";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "transparent";
+              }}
+            >
+              <Printer size={13} /> Surat Peminjaman Peralatan
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const targetLoan = pdfMenuState.loan;
+                setPdfMenuState(null);
+                exportLoanF005Pdf(targetLoan);
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                width: "100%",
+                padding: "7px 10px",
+                border: "none",
+                borderRadius: "6px",
+                background: "transparent",
+                color: "#0f766e",
+                fontSize: "12px",
+                fontWeight: 600,
+                textAlign: "left",
+                cursor: "pointer",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "#f0fdfa";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "transparent";
+              }}
+            >
+              <Printer size={13} /> Surat Membawa Peralatan
+            </button>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
