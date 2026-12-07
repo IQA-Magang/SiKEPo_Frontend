@@ -42,7 +42,7 @@ import {
   isStaffPengelola,
 } from "../../shared/utils/permissions.js";
 import { exportVerificationPdf } from "../../shared/lib/verificationPdf.js";
-import tthQrLogo from "../../assets/logo/tth-qr-logo.png";
+import tthQrLogo from "../../assets/logo/tth-logo1.png";
 import {
   formatLogStatusLabel,
   getLogStatusBadgeClass,
@@ -358,13 +358,16 @@ export default function EquipmentDetail({
     }
     let active = true;
     let objectUrl = "";
+    setQrSrc("");
+    setQrError("");
     async function loadQr() {
       try {
         const blob = await fetchBlobWithAuth(
           `/api/peralatan/${equipmentId}/qr`,
+          { cache: "no-store" },
         );
         const brandedBlob = await composeQrImageBlob(blob, {
-          includeAssetLabel: false,
+          nomorAset: peralatan?.nomor_aset,
         });
         if (!active) return;
         objectUrl = URL.createObjectURL(brandedBlob);
@@ -381,7 +384,11 @@ export default function EquipmentDetail({
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [equipmentId, peralatan]);
+  }, [
+    equipmentId,
+    peralatan?.nomor_aset,
+    peralatan?.status_verifikasi,
+  ]);
 
   async function loadData() {
     setLoading(true);
@@ -952,92 +959,99 @@ export default function EquipmentDetail({
     });
   }
 
-  function fillRoundedRect(ctx, x, y, width, height, radius) {
-    const r = Math.min(radius, width / 2, height / 2);
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + width, y, x + width, y + height, r);
-    ctx.arcTo(x + width, y + height, x, y + height, r);
-    ctx.arcTo(x, y + height, x, y, r);
-    ctx.arcTo(x, y, x + width, y, r);
-    ctx.closePath();
-  }
-
-  async function composeQrImageBlob(
-    qrBlob,
-    { nomorAset = "", includeAssetLabel = true } = {},
-  ) {
-    const label = includeAssetLabel ? String(nomorAset || "").trim() : "";
+  async function composeQrImageBlob(qrBlob, { nomorAset = "" } = {}) {
+    const label = String(nomorAset || "").trim();
     const sourceUrl = URL.createObjectURL(qrBlob);
     try {
       const qrImg = await loadCanvasImage(sourceUrl);
       const logoImg = await loadCanvasImage(tthQrLogo).catch(() => null);
 
       const qrSize = Math.max(qrImg.naturalWidth || qrImg.width || 256, 320);
-      const padding = label ? 16 : 0;
-      const labelAreaHeight = label ? 40 : 0;
+      const padding = 16;
+      const footerHeight = 42;
+      const outputScale = 2;
+      const canvasWidth = qrSize + padding * 2;
+      const canvasHeight = padding + qrSize + footerHeight + 8;
 
       const canvas = document.createElement("canvas");
-      canvas.width = qrSize + padding * 2;
-      canvas.height = qrSize + padding * 2 + (label ? labelAreaHeight - padding : 0);
+      canvas.width = canvasWidth * outputScale;
+      canvas.height = canvasHeight * outputScale;
 
       const ctx = canvas.getContext("2d");
       if (!ctx) return qrBlob;
+      ctx.scale(outputScale, outputScale);
 
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
+      // Draw unobstructed QR code
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(qrImg, padding, padding, qrSize, qrSize);
       ctx.imageSmoothingEnabled = true;
 
+      // Footer: Logo TTH beside Kode Aset
+      const footerCenterY = padding + qrSize + Math.floor(footerHeight / 2);
+      const maxContentWidth = canvasWidth - padding * 2;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      let logoW = 0;
+      let logoH = 0;
       if (logoImg) {
         const naturalW = logoImg.naturalWidth || logoImg.width || 1024;
         const naturalH = logoImg.naturalHeight || logoImg.height || 607;
-        const maxLogoW = Math.round(qrSize * 0.25);
-        const maxLogoH = Math.round(qrSize * 0.16);
-        const scale = Math.min(maxLogoW / naturalW, maxLogoH / naturalH);
-        const logoW = Math.round(naturalW * scale);
-        const logoH = Math.round(naturalH * scale);
-        const badgePadX = 6;
-        const badgePadY = 4;
-        const badgeW = logoW + badgePadX * 2;
-        const badgeH = logoH + badgePadY * 2;
-        const badgeX = Math.round(padding + (qrSize - badgeW) / 2);
-        const badgeY = Math.round(padding + (qrSize - badgeH) / 2);
-
-        ctx.save();
-        fillRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 6);
-        ctx.fillStyle = "#ffffff";
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = "#e2e8f0";
-        ctx.stroke();
-        ctx.drawImage(
-          logoImg,
-          badgeX + badgePadX,
-          badgeY + badgePadY,
-          logoW,
-          logoH,
-        );
-        ctx.restore();
+        logoH = footerHeight;
+        logoW = Math.round((naturalW / naturalH) * logoH);
       }
 
+      const separatorGap = logoImg && label ? 3 : 0;
+      const maxLabelWidth = Math.max(
+        60,
+        maxContentWidth - logoW - (separatorGap > 0 ? separatorGap * 2 + 1 : 0),
+      );
+
+      let fontSize = 34;
+      let labelWidth = 0;
       if (label) {
-        ctx.fillStyle = "#0f172a";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        let fontSize = 18;
-        const maxTextWidth = canvas.width - 16;
         ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-        while (fontSize > 11 && ctx.measureText(label).width > maxTextWidth) {
+        while (fontSize > 11 && ctx.measureText(label).width > maxLabelWidth) {
           fontSize -= 1;
           ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
         }
-        ctx.fillText(
-          label,
-          canvas.width / 2,
-          padding + qrSize + Math.floor(labelAreaHeight / 2) - 2,
+        labelWidth = ctx.measureText(label).width;
+      }
+
+      const separatorWidth = logoImg && label ? separatorGap * 2 + 1 : 0;
+      const totalWidth = logoW + separatorWidth + labelWidth;
+      let cursorX = Math.round((canvasWidth - totalWidth) / 2);
+
+      if (label) {
+        ctx.fillStyle = "#0f172a";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+        ctx.fillText(label, cursorX, footerCenterY);
+        cursorX += labelWidth;
+      }
+
+      if (logoImg && label) {
+        cursorX += separatorGap;
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cursorX + 0.5, footerCenterY - 12);
+        ctx.lineTo(cursorX + 0.5, footerCenterY + 12);
+        ctx.stroke();
+        cursorX += 1 + separatorGap;
+      }
+
+      if (logoImg) {
+        ctx.drawImage(
+          logoImg,
+          cursorX,
+          Math.round(footerCenterY - logoH / 2),
+          logoW,
+          logoH,
         );
       }
 
@@ -1056,10 +1070,10 @@ export default function EquipmentDetail({
     try {
       const rawBlob = await fetchBlobWithAuth(
         `/api/peralatan/${canonicalEquipmentId}/qr`,
+        { cache: "no-store" },
       );
       const downloadableBlob = await composeQrImageBlob(rawBlob, {
         nomorAset: peralatan?.nomor_aset,
-        includeAssetLabel: true,
       });
       blobUrl = URL.createObjectURL(downloadableBlob);
       const link = document.createElement("a");

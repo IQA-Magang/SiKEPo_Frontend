@@ -173,11 +173,12 @@ export async function fetchFormData(endpoint, formData) {
 // ------------------------------------------------------------------
 // fetchBlobWithAuth — untuk resource binary yang dilindungi autentikasi
 // ------------------------------------------------------------------
-export async function fetchBlobWithAuth(endpoint) {
+export async function fetchBlobWithAuth(endpoint, { cache = "default" } = {}) {
   const token = getToken();
   let res;
   try {
     res = await fetch(`${API_BASE}${endpoint}`, {
+      cache,
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
   } catch {
