@@ -1,6 +1,6 @@
 import { announceDataChange, topicFromEndpoint } from '../lib/liveSync.js';
 
-export const API_BASE = (import.meta.env.VITE_API_BASE || 'http://localhost:5000').replace(/\/+$/, '');
+export const API_BASE = '';
 
 const TOKEN_KEY = 'sikepo_token';
 const USER_KEY = 'sikepo_user';
