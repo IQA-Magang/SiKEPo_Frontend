@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, CalendarDays, Clock3, X } from "lucide-react";
 import { Button } from "../../../shared/components/ui/index.js";
+import { getEquipmentCategoryId } from "../../../shared/services/api.js";
 import {
   formatDate,
   getFrequencyLabel,
@@ -37,6 +38,7 @@ export default function ScheduleEquipmentDetailPanel({
   const frequencyLabel = getFrequencyLabel(frequency);
   const labName = equipment.lab?.kode_labs || equipment.lab?.nama_labs || "—";
   const roomName = equipment.ruangan?.nama_ruangan || "—";
+  const equipmentCategoryClass = `schedule-equipment-category-${getEquipmentCategoryId(equipment) || "default"}`;
 
   return createPortal(
     <div
@@ -89,7 +91,7 @@ export default function ScheduleEquipmentDetailPanel({
                   const documentNumber = schedule.nomor_sertifikat || schedule.nomor_laporan;
 
                   return (
-                    <article className="schedule-detail-schedule-card" key={schedule.id}>
+                    <article className={`schedule-detail-schedule-card ${equipmentCategoryClass}`} key={schedule.id}>
                       <div className="schedule-detail-schedule-title">
                         <strong>{getScheduleLabel(schedule)}</strong>
                         <span className={`schedule-status-chip ${status.className}`}>{status.label}</span>

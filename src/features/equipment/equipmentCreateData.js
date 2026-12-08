@@ -9,15 +9,6 @@ export const EQUIPMENT_CREATE_STEPS = [
 export function getEquipmentStepValidationError(form, step, photoFile, documentCount) {
   if (step === 0) {
     if (!form.nama_peralatan.trim()) return 'Nama peralatan wajib diisi.';
-    const customNomorAset = String(form.nomor_aset || '').trim();
-    if (customNomorAset) {
-      if (customNomorAset.length > 50) {
-        return 'Nomor aset maksimal 50 karakter.';
-      }
-      if (!/^\d+\/[A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+)*$/.test(customNomorAset)) {
-        return 'Format nomor aset harus Angka/Lab (contoh: 001/IQA atau 001/TTH).';
-      }
-    }
     if (!photoFile) return 'Foto peralatan wajib diunggah.';
     if (!form.kategori_id) return 'Kategori peralatan wajib dipilih.';
     const requiredFields = [
@@ -37,6 +28,15 @@ export function getEquipmentStepValidationError(form, step, photoFile, documentC
     if (!form.lab_id) return 'Laboratorium wajib dipilih.';
     if (!form.ruangan_id) return 'Lokasi ruangan wajib dipilih.';
     if (!form.kelompok_aset_id) return 'Kelompok aset wajib dipilih.';
+    const customNomorAset = String(form.nomor_aset || '').trim();
+    if (customNomorAset) {
+      if (customNomorAset.length > 50) {
+        return 'Nomor aset maksimal 50 karakter.';
+      }
+      if (!/^\d+\/[A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+)*$/.test(customNomorAset)) {
+        return 'Format nomor aset harus Angka/Lab (contoh: 001/IQA atau 001/TTH).';
+      }
+    }
   }
 
   if (step === 2) {
@@ -105,7 +105,7 @@ export function getEquipmentStepValidationError(form, step, photoFile, documentC
             if (!val) return message;
           }
         }
-        if (Number(form.interval_bulan) <= 0) return 'Interval kalibrasi harus lebih dari 0 bulan.';
+        if (Number(form.interval_bulan) !== 6) return 'Interval kalibrasi ditetapkan 6 bulan.';
       } else {
         const verificationFields = [
           ['jenis_pemeriksaan_berkala', 'Jenis verifikasi fungsi wajib dipilih.'],
@@ -165,7 +165,7 @@ export function buildEquipmentPayload(form) {
   if (categoryId === 1) {
     detail = {
       peranti_lunak_versi: form.peranti_lunak_versi || '',
-      interval_bulan: Number(form.interval_bulan) || 0,
+      interval_bulan: form.metode_pemeriksaan === 'kalibrasi' ? 6 : Number(form.interval_bulan) || 0,
       metode_pemeriksaan: form.metode_pemeriksaan,
       buat_histori_pemeriksaan_terpisah: true,
       fungsi_sbg_alat_standar: Boolean(form.fungsi_sbg_alat_standar),
@@ -181,7 +181,7 @@ export function buildEquipmentPayload(form) {
   } else if (categoryId === 2) {
     detail = {
       peranti_lunak_versi: form.peranti_lunak_versi || '',
-      interval_bulan: Number(form.interval_bulan) || 0,
+      interval_bulan: form.metode_pemeriksaan === 'kalibrasi' ? 6 : Number(form.interval_bulan) || 0,
       metode_pemeriksaan: form.metode_pemeriksaan,
       buat_histori_pemeriksaan_terpisah: true,
     };
@@ -238,9 +238,9 @@ export function buildCalibrationPayload(form) {
     tanggal_keluar: null,
     perkiraan_kembali: null,
     status: 'direncanakan',
-    interval_bulan: Number(form.interval_bulan),
+    interval_bulan: 6,
     tgl_jatuh_tempo: toIsoDate(
-      calculateCalibrationDueDate(form.tgl_kalibrasi, form.interval_bulan),
+      calculateCalibrationDueDate(form.tgl_kalibrasi, 6),
     ),
   };
 }

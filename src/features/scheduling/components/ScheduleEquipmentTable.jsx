@@ -1,5 +1,6 @@
 import { Button } from "../../../shared/components/ui/index.js";
 import PaginatedDataTable from "../../../shared/components/ui/PaginatedDataTable.jsx";
+import { getEquipmentCategoryId } from "../../../shared/services/api.js";
 import {
   formatDate,
   getFrequencyLabel,
@@ -67,6 +68,7 @@ export default function ScheduleEquipmentTable({
           schedules={group.additionalSchedules.filter((schedule) => (
             schedule.jenis_jadwal === "pengecekan_antara"
           ))}
+          equipmentCategoryId={getEquipmentCategoryId(group.equipment)}
           onRecordRealization={onRecordRealization}
           canManage={canManage}
           emptyHint={group.frequency === "tinggi"
@@ -86,6 +88,7 @@ export default function ScheduleEquipmentTable({
           schedules={group.additionalSchedules.filter((schedule) => (
             schedule.jenis_jadwal === "pemeliharaan"
           ))}
+          equipmentCategoryId={getEquipmentCategoryId(group.equipment)}
           onRecordRealization={onRecordRealization}
           canManage={canManage}
           emptyHint={group.frequency && group.frequency !== "tinggi"
@@ -125,6 +128,7 @@ function EquipmentStatus({ equipment }) {
 
 function ScheduleCells({
   schedules,
+  equipmentCategoryId,
   onRecordRealization,
   canManage,
   emptyHint = "Belum ada jadwal",
@@ -145,7 +149,10 @@ function ScheduleCells({
             ? `${Math.abs(days)} hari lewat`
             : `${days} hari lagi`;
         return (
-          <div className="schedule-cell" key={schedule.id}>
+          <div
+            className={`schedule-cell schedule-equipment-category-${equipmentCategoryId || "default"}`}
+            key={schedule.id}
+          >
             <strong className="schedule-cell-type">{getScheduleLabel(schedule)}</strong>
             <span className={`schedule-status-chip ${status.className}`}>
               {state === "safe" && <span aria-hidden="true">✓ </span>}

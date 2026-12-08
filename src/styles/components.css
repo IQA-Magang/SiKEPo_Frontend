@@ -212,6 +212,12 @@
 .dashboard-category-tab--3 { --category-tab-color: #7C3AED; --category-tab-bg: #F5F3FF; }
 .dashboard-category-tab--4 { --category-tab-color: #0F766E; --category-tab-bg: #F0FDFA; }
 
+.dashboard-equipment-category-1 { --equipment-category-color: #2563EB; --equipment-category-bg: #EFF6FF; }
+.dashboard-equipment-category-2 { --equipment-category-color: #D97706; --equipment-category-bg: #FFFBEB; }
+.dashboard-equipment-category-3 { --equipment-category-color: #7C3AED; --equipment-category-bg: #F5F3FF; }
+.dashboard-equipment-category-4 { --equipment-category-color: #0F766E; --equipment-category-bg: #F0FDFA; }
+.dashboard-equipment-category-default { --equipment-category-color: #64748B; --equipment-category-bg: #F8FAFC; }
+
 .dashboard-category-tab[class*="dashboard-category-tab--"] > svg {
   color: var(--category-tab-color);
 }
@@ -337,16 +343,24 @@
   white-space: nowrap;
 }
 
+.dashboard-calendar-event-dots {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+}
+
 .dashboard-calendar-event-dot {
   width: 7px;
   height: 7px;
   flex: 0 0 7px;
   border-radius: 50%;
-  background: var(--clr-primary-600);
+  background: var(--equipment-category-color, var(--clr-primary-600));
 }
 
 .dashboard-calendar-agenda {
   padding: var(--sp-4) var(--sp-5);
+  scroll-margin-top: 20px;
 }
 
 .dashboard-calendar-agenda-heading {
@@ -390,8 +404,13 @@
   cursor: pointer;
 }
 
+.dashboard-calendar-agenda-row[class*="dashboard-equipment-category-"] {
+  padding-left: 10px;
+  border-left: 3px solid var(--equipment-category-color);
+}
+
 .dashboard-calendar-agenda-row.is-actionable:hover {
-  background: #f8fafc;
+  background: var(--equipment-category-bg, #f8fafc);
 }
 
 .dashboard-calendar-agenda-row.is-actionable:focus-visible {
@@ -409,6 +428,10 @@
   flex: 0 0 9px;
   border-radius: 50%;
   background: var(--clr-primary-500);
+}
+
+.dashboard-calendar-agenda-marker[class*="dashboard-equipment-category-"] {
+  background: var(--equipment-category-color);
 }
 
 .dashboard-calendar-agenda-marker.badge-rusak {

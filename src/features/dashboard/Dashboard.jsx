@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Package, Building2, DoorOpen, Users, Plus, Bell, RefreshCw, ClipboardCheck, AlertTriangle, Clock3, CheckCircle2, CalendarDays, ArrowRight, ChevronLeft, ChevronRight, FileSignature } from 'lucide-react';
-import { getCurrentUser, getEquipmentCategoryId, STATIC_EQUIPMENT_CATEGORIES, usersApi, labsApi, ruanganApi, kelompokAssetApi, peralatanApi, kategoriPeralatanApi, notificationApi, peminjamanApi, markNotificationsAsReadByRef, kalibrasiApi, verifikasiFungsiApi, getAllPemeriksaanSchedules } from '../../shared/services/api.js';
+import { getEquipmentCategoryId, STATIC_EQUIPMENT_CATEGORIES, usersApi, labsApi, ruanganApi, kelompokAssetApi, peralatanApi, kategoriPeralatanApi, notificationApi, peminjamanApi, markNotificationsAsReadByRef, kalibrasiApi, verifikasiFungsiApi, getAllPemeriksaanSchedules } from '../../shared/services/api.js';
 import { can, ACCESS, ACTIONS } from '../../shared/utils/permissions.js';
 import DataTable from '../../shared/components/ui/DataTable.jsx';
 import { useLiveRefresh } from '../../shared/lib/liveSync.js';
@@ -9,20 +9,9 @@ import { useLiveRefresh } from '../../shared/lib/liveSync.js';
 // Dashboard: tampilan berbeda berdasarkan role
 // ------------------------------------------------------------------
 export default function Dashboard({ onNavigate }) {
-  const user = getCurrentUser();
-  const role = user?.role || 'staff';
-
   return (
     <div className="page-container fade-in-up">
-      {role === 'admin' ? (
-        <AdminDashboard onNavigate={onNavigate} />
-      ) : (
-        <>
-          <ScheduleDateCards onNavigate={onNavigate} />
-          {role === 'manager' && <ManagerDashboard onNavigate={onNavigate} user={user} />}
-          {role === 'staff' && <StaffDashboard onNavigate={onNavigate} user={user} />}
-        </>
-      )}
+      <ScheduleDateCards onNavigate={onNavigate} />
     </div>
   );
 }
@@ -38,6 +27,7 @@ function ScheduleDateCards({ onNavigate }) {
     return new Date(today.getFullYear(), today.getMonth(), 1);
   });
   const [selectedDate, setSelectedDate] = useState(() => getLocalDateKey(new Date()));
+  const agendaRef = useRef(null);
 
   async function load({ silent = false } = {}) {
     if (!silent) setLoading(true);
@@ -385,6 +375,11 @@ function ScheduleDateCards({ onNavigate }) {
     if (date.getMonth() !== visibleMonth.getMonth() || date.getFullYear() !== visibleMonth.getFullYear()) {
       setVisibleMonth(new Date(date.getFullYear(), date.getMonth(), 1));
     }
+    if ((schedulesByDate.get(key) || []).length > 0) {
+      window.requestAnimationFrame(() => {
+        agendaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
   }
 
   function openPeriodicCycle(schedule) {
@@ -495,7 +490,14 @@ function ScheduleDateCards({ onNavigate }) {
                   <span className="dashboard-calendar-day-number">{date.getDate()}</span>
                   {daySchedules.length > 0 && (
                     <span className="dashboard-calendar-event-count">
-                      <span className="dashboard-calendar-event-dot" />
+                      <span className="dashboard-calendar-event-dots" aria-hidden="true">
+                        {daySchedules.slice(0, 4).map((schedule) => (
+                          <span
+                            className={`dashboard-calendar-event-dot dashboard-equipment-category-${schedule.categoryId || 'default'}`}
+                            key={schedule.id}
+                          />
+                        ))}
+                      </span>
                       {daySchedules.length} jadwal
                     </span>
                   )}
@@ -504,7 +506,7 @@ function ScheduleDateCards({ onNavigate }) {
             })}
           </div>
 
-          <div className="dashboard-calendar-agenda">
+          <div className="dashboard-calendar-agenda" ref={agendaRef}>
             <div className="dashboard-calendar-agenda-heading">
               <h3>{selectedDateLabel}</h3>
               <span>{selectedSchedules.length} jadwal</span>
@@ -516,9 +518,10 @@ function ScheduleDateCards({ onNavigate }) {
                   const isPeriodicCycle = ['calibration-cycle', 'verification-cycle'].includes(schedule.kind);
                   const isPemeriksaan = schedule.kind === 'pemeriksaan';
                   const isApprovedItem = schedule.isApproved || schedule.status === 'selesai' || schedule.status_realisasi === 'Disetujui';
+                  const equipmentCategoryClass = `dashboard-equipment-category-${schedule.categoryId || 'default'}`;
                   const agendaContent = (
                     <>
-                      <div className={`dashboard-calendar-agenda-marker ${isApprovedItem ? 'badge-aktif' : getDueDateBadgeClass(dueDate)}`} />
+                      <div className={`dashboard-calendar-agenda-marker ${equipmentCategoryClass}`} />
                       <div className="dashboard-calendar-agenda-info">
                         <strong>{schedule.equipment?.nama_peralatan || `Peralatan #${schedule.peralatan_id}`}</strong>
                         <span>
@@ -551,7 +554,7 @@ function ScheduleDateCards({ onNavigate }) {
                   return isPeriodicCycle ? (
                     <button
                       type="button"
-                      className="dashboard-calendar-agenda-row is-actionable"
+                      className={`dashboard-calendar-agenda-row ${equipmentCategoryClass} is-actionable`}
                       key={schedule.id}
                       onClick={() => openPeriodicCycle(schedule)}
                       aria-label={`Buka catat hasil ${schedule.eventLabel} untuk ${schedule.equipment?.nama_peralatan || 'peralatan'}`}
@@ -561,7 +564,7 @@ function ScheduleDateCards({ onNavigate }) {
                   ) : isPemeriksaan ? (
                     <button
                       type="button"
-                      className="dashboard-calendar-agenda-row is-actionable"
+                      className={`dashboard-calendar-agenda-row ${equipmentCategoryClass} is-actionable`}
                       key={schedule.id}
                       onClick={() => openPemeriksaanPage(schedule)}
                       aria-label={`Buka halaman ${schedule.eventLabel} untuk ${schedule.equipment?.nama_peralatan || 'peralatan'}`}
@@ -569,7 +572,7 @@ function ScheduleDateCards({ onNavigate }) {
                       {agendaContent}
                     </button>
                   ) : (
-                    <div className="dashboard-calendar-agenda-row" key={schedule.id}>
+                    <div className={`dashboard-calendar-agenda-row ${equipmentCategoryClass}`} key={schedule.id}>
                       {agendaContent}
                     </div>
                   );

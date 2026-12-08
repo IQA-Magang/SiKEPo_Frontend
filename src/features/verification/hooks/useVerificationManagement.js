@@ -485,12 +485,23 @@ export default function useVerificationManagement({
               "Gagal memuat dokumen hasil pemeriksaan peralatan.",
           );
         }
+        const calibrationRecord =
+          inspectionMethod === "kalibrasi" ? inspectionRecord : null;
+        if (calibrationRecord) {
+          equipmentWithDetails.detail = {
+            ...equipmentWithDetails.detail,
+            no_sertifikat:
+              calibrationRecord.no_sertifikat ||
+              equipmentWithDetails.detail?.no_sertifikat,
+            sertifikat_pdf:
+              calibrationRecord.sertifikat_pdf ||
+              equipmentWithDetails.detail?.sertifikat_pdf,
+          };
+        }
         equipmentWithDetails.metode_pemeriksaan = inspectionMethod;
         if (!active) return;
         setEquipmentInfo(equipmentWithDetails);
         const detail = equipmentDetails.detail || {};
-        const calibrationRecord =
-          inspectionMethod === "kalibrasi" ? inspectionRecord : null;
         const functionVerificationRecord =
           inspectionMethod === "verifikasi_fungsi" ? inspectionRecord : null;
         const autoActivity = equipmentWithDetails.kode_aktivitas || "A1";

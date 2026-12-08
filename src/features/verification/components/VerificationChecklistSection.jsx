@@ -3,6 +3,7 @@ import {
   CHECKS,
   CHECK_LABELS,
   getApplicableRequirements,
+  hasCalibrationCertificate,
   getEquipmentFirmwareVersion,
 } from "../verificationData.js";
 
@@ -11,6 +12,8 @@ export default function VerificationChecklistSection({form, setForm, equipmentIn
     equipmentInfo,
     ACTIVITY_REQUIREMENTS[form.kode_aktivitas] || {},
   );
+  const certificateNotApplicable =
+    Boolean(equipmentInfo) && !hasCalibrationCertificate(equipmentInfo);
 
   return (
     <>
@@ -47,6 +50,8 @@ export default function VerificationChecklistSection({form, setForm, equipmentIn
                   const isTS =
                     key !== "firmware" && form.hasil_verifikasi[key] === "TS";
                   const isUnselected = !form.hasil_verifikasi[key];
+                  const isCertificateNotApplicable =
+                    key === "sertifikat" && certificateNotApplicable;
                   return (
                     <div
                       key={key}
@@ -101,9 +106,12 @@ export default function VerificationChecklistSection({form, setForm, equipmentIn
                       </label>
                       <select
                         className="form-select"
-                        value={form.hasil_verifikasi[key]}
+                        value={isCertificateNotApplicable
+                          ? "TB"
+                          : form.hasil_verifikasi[key]}
+                        disabled={isCertificateNotApplicable}
                         style={
-                          isUnselected
+                          isUnselected && !isCertificateNotApplicable
                             ? {
                                 backgroundColor: "#f3f4f6",
                                 borderColor: "#9ca3af",

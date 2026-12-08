@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Activity, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Activity, ChevronLeft, ChevronRight, MapPin, RotateCcw } from 'lucide-react';
 import { penggunaanApi } from '../../shared/services/api.js';
 import { useLiveRefresh } from '../../shared/lib/liveSync.js';
+import Button from '../../shared/components/ui/Button.jsx';
 import './equipment-usage.css';
 
 const PAGE_SIZE = 10;
@@ -24,8 +25,11 @@ export default function EquipmentUsageHistory({ equipmentId, refreshKey = 0 }) {
   const [historyError, setHistoryError] = useState('');
   const [frequencyError, setFrequencyError] = useState('');
   const [page, setPage] = useState(1);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [search, setSearch] = useState('');
 
-  async function loadUsage({ silent = false } = {}) {
+  const loadUsage = useCallback(async ({ silent = false } = {}) => {
     if (!silent) {
       setHistoryLoading(true);
       setFrequencyLoading(true);
@@ -34,7 +38,13 @@ export default function EquipmentUsageHistory({ equipmentId, refreshKey = 0 }) {
     }
 
     const [historyResult, frequencyResult] = await Promise.allSettled([
-      penggunaanApi.getHistory(equipmentId, { page, limit: PAGE_SIZE }),
+      penggunaanApi.getHistory(equipmentId, {
+        page,
+        limit: PAGE_SIZE,
+        from,
+        to,
+        q: search.trim(),
+      }),
       penggunaanApi.getFrequency(equipmentId),
     ]);
 
@@ -58,11 +68,11 @@ export default function EquipmentUsageHistory({ equipmentId, refreshKey = 0 }) {
       setHistoryLoading(false);
       setFrequencyLoading(false);
     }
-  }
+  }, [equipmentId, from, page, search, to]);
 
   useEffect(() => {
     loadUsage();
-  }, [equipmentId, page, refreshKey]);
+  }, [loadUsage, refreshKey]);
 
   useLiveRefresh(() => loadUsage({ silent: true }), {
     topics: ['peralatan'],
@@ -72,6 +82,13 @@ export default function EquipmentUsageHistory({ equipmentId, refreshKey = 0 }) {
 
   const totalPages = Math.max(1, Math.ceil((history?.total || 0) / PAGE_SIZE));
   const highestMonthlyCount = Math.max(1, ...(frequency?.per_bulan || []).map((item) => item.jumlah));
+
+  function resetFilters() {
+    setFrom('');
+    setTo('');
+    setSearch('');
+    setPage(1);
+  }
 
   return (
     <section className="equipment-usage-history" aria-label="Riwayat penggunaan peralatan">
@@ -118,6 +135,57 @@ export default function EquipmentUsageHistory({ equipmentId, refreshKey = 0 }) {
             <h3>Riwayat penggunaan</h3>
             <p>{history?.total ?? 0} sesi tercatat</p>
           </div>
+        </div>
+        <div className="equipment-usage-filters" aria-label="Filter riwayat penggunaan">
+          <label>
+            <span>Cari pengguna atau lokasi</span>
+            <input
+              className="form-input"
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Nama pengguna atau lokasi"
+            />
+          </label>
+          <label>
+            <span>Dari tanggal</span>
+            <input
+              className="form-input"
+              type="date"
+              value={from}
+              max={to || undefined}
+              onChange={(event) => {
+                setFrom(event.target.value);
+                setPage(1);
+              }}
+            />
+          </label>
+          <label>
+            <span>Sampai tanggal</span>
+            <input
+              className="form-input"
+              type="date"
+              value={to}
+              min={from || undefined}
+              onChange={(event) => {
+                setTo(event.target.value);
+                setPage(1);
+              }}
+            />
+          </label>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={resetFilters}
+            aria-label="Reset filter riwayat penggunaan"
+          >
+            <RotateCcw size={15} />
+            Reset
+          </Button>
         </div>
         {historyError ? (
           <p className="equipment-usage-error" role="alert">{historyError}</p>

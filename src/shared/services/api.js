@@ -1,6 +1,6 @@
 import { announceDataChange, topicFromEndpoint } from '../lib/liveSync.js';
 
-export const API_BASE = '';
+export const API_BASE = (import.meta.env.VITE_API_BASE || 'http://localhost:5000').replace(/\/+$/, '');
 
 const TOKEN_KEY = 'sikepo_token';
 const USER_KEY = 'sikepo_user';
@@ -761,6 +761,7 @@ export const penggunaanApi = {
     const query = new URLSearchParams();
     if (params.from) query.set('from', params.from);
     if (params.to) query.set('to', params.to);
+    if (params.q) query.set('q', params.q);
     query.set('page', String(params.page || 1));
     query.set('limit', String(params.limit || 20));
     return fetchWithAuth(`/api/peralatan/${peralatanId}/penggunaan?${query}`);

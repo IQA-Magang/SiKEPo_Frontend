@@ -63,11 +63,8 @@ Semua halaman di bagian ini menggunakan warna dasar setelah login yang dijelaska
 
 ### Dashboard (`/dashboard`)
 
-- Kartu ringkasan — putih — `#FFFFFF`
-- Angka atau tanda berhasil — hijau — `#22C55E`
-- Angka atau tanda peringatan — oranye — `#F59E0B`
-- Angka atau tanda error — merah — `#EF4444`
-- Angka atau tanda informasi — biru — `#3B82F6`
+- Dashboard menampilkan kalender aktivitas peralatan.
+- Warna jadwal mengikuti kategori alat: Alat Ukur `#2563EB`, Alat Bantu `#D97706`, Artefak Acuan `#7C3AED`, dan Komponen Pendukung `#0F766E`.
 
 ### Daftar, tambah, dan detail peralatan
 
@@ -112,6 +109,7 @@ Halaman: `/verifikasi` dan `/verifikasi/:id`.
 ### Jadwal pemeriksaan berkala (`/penjadwalan`)
 
 - Kartu, tabel, dan formulir — putih — `#FFFFFF`
+- Aksen jadwal mengikuti warna kategori alat yang sama dengan kalender dashboard.
 - Jadwal aman atau selesai — hijau — `#15803D`
 - Latar jadwal aman — hijau muda — `#ECFDF3`
 - Jadwal terlambat atau perlu tindakan — merah — `#DC2626` atau `#B91C1C`
@@ -246,9 +244,7 @@ Aplikasi SiKEPo mengelompokkan hak penggunaan ke dalam beberapa tingkatan peran 
 - **Manajemen Sesi Otomatis**: Apabila pengguna tidak beraktivitas dalam durasi waktu tertentu atau kredensial kedaluwarsa, sesi akan ditutup otomatis dan pengguna diarahkan kembali ke layar masuk.
 
 ### B. Dasbor Analitik & Informasi Ringkas
-- **Ringkasan Inventaris**: Menampilkan kartu jumlah total peralatan, peralatan aktif yang siap digunakan, alat yang sedang dipinjam, alat dalam masa kalibrasi, alat berkondisi rusak, hingga alat yang dikarantina.
-- **Peringatan Masa Uji**: Informasi dini mengenai peralatan yang mendekati batas waktu verifikasi kelaikan atau jadwal kalibrasi ulang.
-- **Jalan Pintas Cepat**: Tombol navigasi instan untuk penambahan inventaris baru atau membuka pemindai kamera.
+- **Kalender Aktivitas Peralatan**: Menampilkan jadwal kalibrasi, verifikasi fungsi, pengecekan antara, pemeliharaan, dan peminjaman. Warna penanda mengikuti kategori alat; memilih tanggal yang memiliki jadwal menggulir ke agenda tanggal tersebut.
 
 ### C. Manajemen Data Peralatan Laboratorium
 - **Pencarian Komprehensif**: Menemukan peralatan seketika berdasarkan nama alat, merk, tipe, nomor model, maupun nomor inventaris aset.
@@ -291,9 +287,9 @@ Berikut adalah alur lengkap operasional aplikasi SiKEPo dari awal hingga akhir d
 
 ### Tahap 3: Pendaftaran Peralatan Baru (Tugas PIC)
 1. Buka menu Inventaris Peralatan, lalu pilih Tambah Peralatan.
-2. Isi formulir identitas alat: nama peralatan, nomor inventaris aset, merk dagang, tipe atau model, nomor seri pabrikan, dan tahun pengadaan.
-3. Tentukan letak laboratorium, ruangan spesifik, kategori alat, serta tetapkan nama penanggung jawab alat tersebut.
-4. Masukkan parameter teknis seperti rentang ukur, kapasitas kerja, dan interval kebutuhan kalibrasi.
+2. Isi identitas alat seperti nama peralatan, merk dagang, tipe atau model, dan nomor seri pabrikan.
+3. Pada langkah Lokasi, tentukan laboratorium, ruangan, kelompok aset, dan nomor aset (opsional; dapat dibuat otomatis).
+4. Masukkan parameter teknis seperti rentang ukur, kapasitas kerja, dan interval kalibrasi 6 bulan.
 5. Unggah foto fisik peralatan agar mempermudah pengenalan visual.
 6. Unggah dokumen pendukung penting, misalnya buku petunjuk operasional atau sertifikat kalibrasi terakhir dalam format PDF.
 7. Simpan data. Peralatan akan masuk ke dalam katalog inventaris dan sistem secara langsung menghasilkan identitas QR Code unik untuk alat bersangkutan.

@@ -178,6 +178,32 @@
   gap: 14px;
 }
 
+.equipment-usage-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) repeat(2, minmax(150px, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--clr-dark-100, #e5e7eb);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.equipment-usage-filters label {
+  display: grid;
+  gap: 6px;
+  color: var(--clr-dark-700, #374151);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.equipment-usage-filters .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
 .equipment-usage-section-heading {
   display: flex;
   align-items: center;
@@ -314,6 +340,10 @@
   .equipment-usage-record {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .equipment-usage-filters {
+    grid-template-columns: 1fr;
   }
 
   .equipment-usage-record__location {
