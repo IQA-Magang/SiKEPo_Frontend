@@ -14,7 +14,8 @@ import {
 } from './router/Router.jsx';
 import { ToastProvider, useToast } from './providers/ToastContext.jsx';
 import { ConfirmProvider } from './providers/ConfirmContext.jsx';
-import { getToken } from '../shared/services/api.js';
+import { getCurrentUser, getToken, usersApi } from '../shared/services/api.js';
+import { useLiveRefresh } from '../shared/lib/liveSync.js';
 import { ACCESS, ACTIONS, getUserRole } from '../shared/utils/permissions.js';
 
 // Pages are split into route-level chunks and loaded only when visited.
@@ -209,6 +210,35 @@ function AppContent() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const token = getToken();
+  const [, setProfileRevision] = useState(0);
+
+  useLiveRefresh(async () => {
+    if (!getToken() || !getCurrentUser()) return;
+
+    try {
+      const response = await usersApi.getCurrent();
+      const latestUser = response.data;
+      const savedUser = getCurrentUser();
+
+      if (response.token && response.token !== getToken()) {
+        sessionStorage.setItem('sikepo_token', response.token);
+      }
+
+      if (JSON.stringify(savedUser) !== JSON.stringify(latestUser)) {
+        sessionStorage.setItem('sikepo_user', JSON.stringify(latestUser));
+        setProfileRevision((revision) => revision + 1);
+        window.dispatchEvent(new CustomEvent('sikepo_user_profile_updated'));
+      }
+    } catch (error) {
+      if (error.status !== 401) {
+        console.error('Gagal memperbarui profil pengguna:', error);
+      }
+    }
+  }, {
+    topics: ['users'],
+    interval: 10000,
+    enabled: Boolean(token),
+  });
 
   if (pathname === '/') {
     return (
