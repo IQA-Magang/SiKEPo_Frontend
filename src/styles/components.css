@@ -2693,8 +2693,8 @@
 }
 
 .qr-image {
-  width: 280px;
-  height: 280px;
+  width: 360px;
+  height: auto;
   max-width: 100%;
   object-fit: contain;
   image-rendering: pixelated;
