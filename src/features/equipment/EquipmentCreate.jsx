@@ -128,6 +128,16 @@ export default function EquipmentCreate({ onNavigate }) {
       if (name === 'lab_id') {
         updated.ruangan_id = '';
         updated.kelompok_aset_id = '';
+        updated.nomor_aset = String(prev.nomor_aset || '').split('/')[0];
+      }
+      if (name === 'kelompok_aset_id' || name === 'nomor_aset') {
+        const selectedGroupId = name === 'kelompok_aset_id' ? value : prev.kelompok_aset_id;
+        const assetGroup = kelompokAset.find((group) => String(group.id) === String(selectedGroupId));
+        const assetNumber = name === 'nomor_aset' ? value : prev.nomor_aset;
+        const sequence = String(assetNumber || '').split('/')[0].trim();
+        updated.nomor_aset = sequence && assetGroup?.kode
+          ? `${sequence}/${assetGroup.kode}`
+          : sequence;
       }
       const categoryId = Number(prev.kategori_id);
       const isArtifactDueDate =
@@ -444,6 +454,10 @@ export default function EquipmentCreate({ onNavigate }) {
     }
   }
 
+  const selectedAssetGroupCode = kelompokAset.find(
+    (group) => String(group.id) === String(form.kelompok_aset_id),
+  )?.kode;
+
   return (
     <div className="page-container fade-in-up" style={{ maxWidth: 960, margin: '0 auto' }}>
       {/* Header */}
@@ -745,15 +759,19 @@ export default function EquipmentCreate({ onNavigate }) {
                   </select>
                 </FormField>
 
-                <FormField label="Nomor Aset" htmlFor="input-nomor-aset" hint="Format: Angka/Lab (contoh: 001/TTH). Kosongkan untuk dibuat otomatis." hintId="help-input-nomor-aset">
-                  <input
+                <FormField label="Nomor Aset" htmlFor="input-nomor-aset" hint="Isi nomor urut saja; kode setelah / mengikuti Kelompok Aset. Kosongkan untuk dibuat otomatis." hintId="help-input-nomor-aset">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-2)' }}>
+                    <input
                       id="input-nomor-aset"
                       className="form-input"
                       aria-describedby="help-input-nomor-aset"
-                      placeholder="Contoh: 001/TTH (opsional)"
-                      value={form.nomor_aset}
+                      inputMode="numeric"
+                      placeholder="Contoh: 001 (opsional)"
+                      value={String(form.nomor_aset || '').split('/')[0]}
                       onChange={(e) => setField('nomor_aset', e.target.value)}
-                  />
+                    />
+                    {selectedAssetGroupCode && <span aria-hidden="true">/{selectedAssetGroupCode}</span>}
+                  </div>
                 </FormField>
               </div>
             )}

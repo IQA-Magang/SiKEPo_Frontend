@@ -143,7 +143,7 @@ function isDueWithinDays(value, maxDays) {
   return !Number.isNaN(days) && days <= maxDays;
 }
 
-function dueState(value) {
+function dueState(value, showExactDays = false) {
   const date = dateOnly(value);
   if (!date) return { label: "Belum ada tanggal", tone: "neutral", days: null };
   const today = new Date();
@@ -152,9 +152,9 @@ function dueState(value) {
   const days = Math.ceil((due.getTime() - today.getTime()) / 86400000);
   if (days < 0) return { label: `Terlambat ${Math.abs(days)} hari`, tone: "late", days };
   if (days === 0) return { label: "Jatuh tempo hari ini", tone: "urgent", days };
-  if (days <= 7) return { label: "H-7", tone: "urgent", days };
-  if (days <= 30) return { label: "H-30", tone: "soon", days };
-  if (days <= 60) return { label: "H-60", tone: "h60", days };
+  if (days <= 7) return { label: showExactDays ? `${days} hari lagi` : "H-7", tone: "urgent", days };
+  if (days <= 30) return { label: showExactDays ? `${days} hari lagi` : "H-30", tone: "soon", days };
+  if (days <= 60) return { label: showExactDays ? `${days} hari lagi` : "H-60", tone: "h60", days };
   return { label: `${days} hari lagi`, tone: "safe", days };
 }
 
@@ -873,7 +873,10 @@ function CycleTableSection({
             </thead>
             <tbody>
               {cycles.map((cycle) => {
-                const due = dueState(cycle.tgl_jatuh_tempo || cycle.perkiraan_kembali);
+                const due = dueState(
+                  cycle.tgl_jatuh_tempo || cycle.perkiraan_kembali,
+                  type === "kalibrasi",
+                );
                 const pdf = type === "kalibrasi" ? cycle.sertifikat_pdf : cycle.pdf_laporan;
                 const pdfUrl = formatPhotoUrl(pdf);
                 return (
