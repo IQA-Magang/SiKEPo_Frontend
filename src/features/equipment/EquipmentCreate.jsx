@@ -129,6 +129,19 @@ export default function EquipmentCreate({ onNavigate }) {
         updated.ruangan_id = '';
         updated.kelompok_aset_id = '';
       }
+      if (name === 'kategori_id') {
+        updated.interval_bulan = [1, 2].includes(Number(value))
+          ? updated.metode_pemeriksaan === 'kalibrasi' ? '6' : '12'
+          : '';
+        updated.tgl_jatuh_tempo = '';
+      }
+      if (name === 'metode_pemeriksaan') {
+        if (value === 'kalibrasi') {
+          updated.interval_bulan = '6';
+        } else if (prev.metode_pemeriksaan === 'kalibrasi') {
+          updated.interval_bulan = '12';
+        }
+      }
       const categoryId = Number(prev.kategori_id);
       const isArtifactDueDate =
         categoryId === 3 &&
@@ -535,18 +548,6 @@ export default function EquipmentCreate({ onNavigate }) {
               />
             </FormField>
 
-            <FormField label="Nomor Aset" htmlFor="input-nomor-aset" hint="Format: Angka/Lab (contoh: 001/TTH). Nomor dapat diinput atau diubah secara manual (custom)." hintId="help-input-nomor-aset">
-              <input
-                id="input-nomor-aset"
-                className="form-input"
-                aria-describedby="help-input-nomor-aset"
-                placeholder="Contoh: 001/TTH (kosongkan untuk otomatis)"
-                value={form.nomor_aset}
-                onChange={(e) => setField('nomor_aset', e.target.value)}
-                style={{ fontSize: 'var(--text-base)', padding: '10px 14px' }}
-              />
-            </FormField>
-
             {/* Upload Foto Peralatan */}
             <div className="form-group">
               <label className="form-label" htmlFor="input-foto-peralatan">
@@ -757,6 +758,16 @@ export default function EquipmentCreate({ onNavigate }) {
                   </select>
                 </FormField>
 
+                <FormField label="Nomor Aset" htmlFor="input-nomor-aset" hint="Format: Angka/Lab (contoh: 001/TTH). Kosongkan untuk dibuat otomatis." hintId="help-input-nomor-aset">
+                  <input
+                      id="input-nomor-aset"
+                      className="form-input"
+                      aria-describedby="help-input-nomor-aset"
+                      placeholder="Contoh: 001/TTH (opsional)"
+                      value={form.nomor_aset}
+                      onChange={(e) => setField('nomor_aset', e.target.value)}
+                  />
+                </FormField>
               </div>
             )}
           </div>

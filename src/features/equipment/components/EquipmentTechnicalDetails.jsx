@@ -133,13 +133,12 @@ function PeriodicActivityFields({ form, setField }) {
               id="d-interval-kalibrasi"
               className="form-select"
               value={form.interval_bulan}
-              onChange={(event) => setField('interval_bulan', event.target.value)}
+              disabled
+              aria-describedby="d-interval-kalibrasi-help"
             >
-              <option value="">Pilih interval</option>
-              <option value="12">1 tahun (12 bulan)</option>
-              <option value="24">2 tahun (24 bulan)</option>
-              <option value="36">3 tahun (36 bulan)</option>
+              <option value="6">6 bulan</option>
             </select>
+            <small id="d-interval-kalibrasi-help" className="form-hint">Interval kalibrasi ditetapkan setiap 6 bulan.</small>
           </FormField>
           <DetailInputField
             id="d-no-sertifikat-kalibrasi"

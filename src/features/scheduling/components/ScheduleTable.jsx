@@ -1,6 +1,7 @@
 import { CheckCircle2 } from "lucide-react";
 import { Button } from "../../../shared/components/ui/index.js";
 import PaginatedDataTable from "../../../shared/components/ui/PaginatedDataTable.jsx";
+import { getEquipmentCategoryId } from "../../../shared/services/api.js";
 import {
   formatDate,
   getFrequencyLabel,
@@ -59,17 +60,22 @@ export default function ScheduleTable({
       key: "type",
       header: "Jenis jadwal",
       headerStyle: { minWidth: 180 },
-      render: (schedule) => (
-        <div className="schedule-list-type">
-          <strong>{getScheduleLabel(schedule)}</strong>
-          <span>
-            {[
-              schedule.metode_kalibrasi || schedule.metode_verifikasi || schedule.jenis_pemeliharaan,
-              schedule.interval_bulan ? `${schedule.interval_bulan} bulan` : "",
-            ].filter(Boolean).join(" · ") || "—"}
-          </span>
-        </div>
-      ),
+      render: (schedule) => {
+        const equipmentCategoryId = getEquipmentCategoryId(
+          equipmentById.get(String(schedule.peralatan_id)),
+        );
+        return (
+          <div className={`schedule-list-type schedule-equipment-category-${equipmentCategoryId || "default"}`}>
+            <strong>{getScheduleLabel(schedule)}</strong>
+            <span>
+              {[
+                schedule.metode_kalibrasi || schedule.metode_verifikasi || schedule.jenis_pemeliharaan,
+                schedule.interval_bulan ? `${schedule.interval_bulan} bulan` : "",
+              ].filter(Boolean).join(" · ") || "—"}
+            </span>
+          </div>
+        );
+      },
     },
     {
       key: "last",

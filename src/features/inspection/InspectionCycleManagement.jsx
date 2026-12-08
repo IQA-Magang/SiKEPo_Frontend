@@ -34,6 +34,9 @@ import {
   verifikasiFungsiApi,
 } from "../../shared/services/api.js";
 import { getUserRole, isStaffPengelola } from "../../shared/utils/permissions.js";
+import { useLiveRefresh } from "../../shared/lib/liveSync.js";
+
+const CALIBRATION_INTERVAL_MONTHS = 6;
 
 const CYCLE_CONFIG = {
   kalibrasi: {
@@ -130,6 +133,16 @@ function displayDate(value) {
   });
 }
 
+function isDueWithinDays(value, maxDays) {
+  const date = dateOnly(value);
+  if (!date) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const due = new Date(`${date}T00:00:00`);
+  const days = Math.ceil((due.getTime() - today.getTime()) / 86400000);
+  return !Number.isNaN(days) && days <= maxDays;
+}
+
 function dueState(value) {
   const date = dateOnly(value);
   if (!date) return { label: "Belum ada tanggal", tone: "neutral", days: null };
@@ -167,9 +180,11 @@ export default function InspectionCycleManagement({ type }) {
   const user = useMemo(() => getCurrentUser(), []);
   const canManage = getUserRole(user) === "admin" || getUserRole(user) === "manager" || isStaffPengelola(user);
 
-  async function loadData() {
-    setLoading(true);
-    setLoadError("");
+  async function loadData({ silent = false } = {}) {
+    if (!silent) {
+      setLoading(true);
+      setLoadError("");
+    }
     try {
       const equipmentResponse = await peralatanApi.getAll();
       if (!Array.isArray(equipmentResponse?.data)) {
@@ -189,10 +204,13 @@ export default function InspectionCycleManagement({ type }) {
       }));
       setEquipment(equipmentList);
       setCycles(records.flat());
+      if (silent) setLoadError("");
     } catch (loadErr) {
-      setLoadError(loadErr.message || `Gagal memuat data ${config.title.toLowerCase()}.`);
+      if (!silent) {
+        setLoadError(loadErr.message || `Gagal memuat data ${config.title.toLowerCase()}.`);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
@@ -200,6 +218,11 @@ export default function InspectionCycleManagement({ type }) {
     loadData();
     setActiveView("planned");
   }, [type]);
+
+  useLiveRefresh(() => loadData({ silent: true }), {
+    topics: ["kalibrasi", "verifikasi-fungsi", "peralatan", "verifikasi"],
+    interval: 10000,
+  });
 
   const activeCycles = cycles
     .filter((cycle) => ["direncanakan", "dalam_proses"].includes(cycle.status))
@@ -217,7 +240,10 @@ export default function InspectionCycleManagement({ type }) {
     (cycle) => cycle.status === "dalam_proses" && Boolean(dateOnly(cycle.tgl_jatuh_tempo)),
   );
   const plannedCycles = activeCycles.filter(
-    (cycle) => cycle.status === "direncanakan" && Boolean(dateOnly(cycle.tgl_jatuh_tempo)),
+    (cycle) =>
+      cycle.status === "direncanakan" &&
+      Boolean(dateOnly(cycle.tgl_jatuh_tempo)) &&
+      (type !== "kalibrasi" || isDueWithinDays(cycle.tgl_jatuh_tempo, 60)),
   );
   const missingDueDateCycleByEquipment = new Map(
     cycles
@@ -272,10 +298,9 @@ export default function InspectionCycleManagement({ type }) {
     setCreateForm({
       ...EMPTY_CREATE_FORM,
       peralatan_id: equipmentId ? String(equipmentId) : "",
-      interval_bulan:
-        equipmentItem?.detail?.interval_bulan ||
-        equipmentItem?.interval_kalibrasi_bulan ||
-        "",
+      interval_bulan: type === "kalibrasi"
+        ? String(CALIBRATION_INTERVAL_MONTHS)
+        : equipmentItem?.detail?.interval_bulan || "",
     });
     setSelectedCycle(null);
     setPanel("create");
@@ -354,10 +379,7 @@ export default function InspectionCycleManagement({ type }) {
       ...previous,
       [name]: inputType === "checkbox" ? checked : value,
       ...(name === "peralatan_id" && type === "kalibrasi"
-        ? {
-          interval_bulan: equipment.find((item) => String(getEquipmentId(item)) === value)
-            ?.interval_kalibrasi_bulan || "",
-        }
+        ? { interval_bulan: String(CALIBRATION_INTERVAL_MONTHS) }
         : {}),
       ...(name === "peralatan_id" && type === "verifikasi-fungsi"
         ? {
@@ -374,12 +396,11 @@ export default function InspectionCycleManagement({ type }) {
     if (!canManage) return;
     setSaving(true);
     try {
-      const item = equipment.find((entry) => String(getEquipmentId(entry)) === String(createForm.peralatan_id));
       if (type === "kalibrasi") {
         await config.api.create(Number(createForm.peralatan_id), {
           metode: createForm.metode,
           status: createForm.status,
-          interval_bulan: Number(createForm.interval_bulan || item?.interval_kalibrasi_bulan || 0),
+          interval_bulan: CALIBRATION_INTERVAL_MONTHS,
           tgl_jatuh_tempo: dateTimeValue(createForm.tgl_jatuh_tempo),
         });
       } else {
@@ -534,10 +555,11 @@ export default function InspectionCycleManagement({ type }) {
       count: inProgressCycles.length,
       Icon: RefreshCw,
     },
-    { id: "unscheduled", label: "Belum ada jadwal", count: withoutSchedule.length, Icon: Plus },
+    ...(type === "kalibrasi"
+      ? []
+      : [{ id: "unscheduled", label: "Belum ada jadwal", count: withoutSchedule.length, Icon: Plus }]),
     { id: "history", label: "History", count: completedCycles.length, Icon: FileText },
   ];
-  const today = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
 
   return (
     <div className="page-container fade-in-up inspection-cycle-page">
@@ -556,7 +578,7 @@ export default function InspectionCycleManagement({ type }) {
           description="Ikuti tahapan kalibrasi dari pembuatan jadwal hingga sertifikat tercatat."
           steps={[
             {
-              title: "Buat Jadwal Kalibrasi",
+              title: "Pilih Peralatan Kalibrasi",
               description: "Pilih peralatan, metode, dan interval kalibrasi.",
             },
             {
@@ -703,7 +725,7 @@ export default function InspectionCycleManagement({ type }) {
                 emptyText="History akan muncul setelah siklus selesai."
               />
             )}
-            {activeView === "unscheduled" && (
+            {type !== "kalibrasi" && activeView === "unscheduled" && (
               <section className="inspection-section inspection-empty-schedule">
                 <header className="inspection-section__header">
                   <div><h2>Belum ada jadwal</h2><span>Peralatan tanpa siklus atau belum memiliki tanggal jatuh tempo</span></div>
@@ -905,7 +927,6 @@ function CycleTableSection({
 }
 
 function CreateCycleForm({ type, equipment, form, onChange, onSubmit, onCancel, saving }) {
-  const selectedEquipment = equipment.find((item) => String(getEquipmentId(item)) === String(form.peralatan_id));
   return (
     <form className="inspection-side-form" onSubmit={onSubmit}>
       <FormField label="Peralatan" htmlFor="cycle-equipment" required>
@@ -922,7 +943,7 @@ function CreateCycleForm({ type, equipment, form, onChange, onSubmit, onCancel, 
             </select>
           </FormField>
           <FormField label="Interval (bulan)" htmlFor="cycle-interval">
-            <input id="cycle-interval" className="form-input" type="number" min="1" max="120" name="interval_bulan" value={form.interval_bulan || selectedEquipment?.interval_kalibrasi_bulan || ""} onChange={onChange} required />
+            <input id="cycle-interval" className="form-input" type="number" name="interval_bulan" value={CALIBRATION_INTERVAL_MONTHS} readOnly required />
           </FormField>
           <FormField label="Tanggal jatuh tempo" htmlFor="cycle-calibration-due" required>
             <input id="cycle-calibration-due" className="form-input" type="date" name="tgl_jatuh_tempo" value={form.tgl_jatuh_tempo} onChange={onChange} required />

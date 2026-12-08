@@ -48,6 +48,7 @@ import {
   getLogStatusBadgeClass,
 } from "../../shared/lib/logStatus.js";
 import { getSafeReturnPath } from "../../app/router/Router.jsx";
+import { useLiveRefresh } from "../../shared/lib/liveSync.js";
 
 function getLogActionValue(log) {
   const record = log.record || log;
@@ -227,6 +228,39 @@ export default function EquipmentDetail({
     loadData();
   }, [equipmentId]);
 
+  useLiveRefresh(
+    async () => {
+      if (!equipmentId) return;
+      await loadData({ silent: true });
+      if (
+        selectedLogType !== "verifikasi" &&
+        !["kalibrasi", "verifikasi_fungsi", "penggunaan"].includes(
+          selectedLogType,
+        )
+      ) {
+        await fetchLogbook(equipmentId, selectedLogType, { silent: true });
+      }
+    },
+    {
+      topics: [
+        "peralatan",
+        "dokumen-peralatan",
+        "peminjaman",
+        "verifikasi",
+        "kalibrasi",
+        "verifikasi-fungsi",
+        "pengecekan-antara",
+        "pemeliharaan",
+        "peninjauan",
+        "ruangan",
+        "labs",
+        "kelompok-asset",
+      ],
+      interval: 10000,
+      enabled: Boolean(equipmentId),
+    },
+  );
+
   useEffect(() => {
     if (loading || !peralatan) return;
 
@@ -243,22 +277,27 @@ export default function EquipmentDetail({
     );
   }, [equipmentId, loading, peralatan]);
 
-  async function fetchLogbook(peralatanId, jenis) {
-    setLogbookLoading(true);
-    setLogbookError("");
+  async function fetchLogbook(peralatanId, jenis, { silent = false } = {}) {
+    if (!silent) {
+      setLogbookLoading(true);
+      setLogbookError("");
+    }
     try {
       const res = await logbookApi.getByPeralatanId(peralatanId, jenis);
       const data = res?.data ?? res?.value?.data ?? res;
       if (Array.isArray(data)) {
         setLogbookData(data);
-      } else {
+        if (silent) setLogbookError("");
+      } else if (!silent) {
         setLogbookData([]);
       }
     } catch (err) {
-      setLogbookError(err?.message || "Gagal memuat log aktivitas.");
-      setLogbookData([]);
+      if (!silent) {
+        setLogbookError(err?.message || "Gagal memuat log aktivitas.");
+        setLogbookData([]);
+      }
     } finally {
-      setLogbookLoading(false);
+      if (!silent) setLogbookLoading(false);
     }
   }
 
@@ -390,15 +429,17 @@ export default function EquipmentDetail({
     peralatan?.status_verifikasi,
   ]);
 
-  async function loadData() {
-    setLoading(true);
-    setPeralatan(null);
-    setLoadError("");
-    setGuideDocuments([]);
-    setGuideLoadError("");
-    setReviewLogError("");
-    setVerificationLogError("");
-    setVerificationActionLogs([]);
+  async function loadData({ silent = false } = {}) {
+    if (!silent) {
+      setLoading(true);
+      setPeralatan(null);
+      setLoadError("");
+      setGuideDocuments([]);
+      setGuideLoadError("");
+      setReviewLogError("");
+      setVerificationLogError("");
+      setVerificationActionLogs([]);
+    }
     try {
       const [
         equipmentRes,
@@ -489,7 +530,7 @@ export default function EquipmentDetail({
             }
           }
         }
-      } else {
+      } else if (!silent) {
         setLoadError(
           equipmentRes.reason?.message || "Gagal memuat data peralatan.",
         );
@@ -565,11 +606,11 @@ export default function EquipmentDetail({
       if (jadwalRes.status === "fulfilled") {
         const data = jadwalRes.value?.data || jadwalRes.value || [];
         setJadwal(Array.isArray(data) ? data : []);
-      } else {
+      } else if (!silent) {
         setJadwal([]);
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 

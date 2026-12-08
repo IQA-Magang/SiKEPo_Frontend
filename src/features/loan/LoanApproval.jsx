@@ -33,16 +33,19 @@ import {
   FileSignature,
   RotateCcw,
   History,
-  ChevronDown,
 } from "lucide-react";
 import {
   getCurrentUser,
+  getEquipmentId,
+  getEquipmentCategoryId,
+  STATIC_EQUIPMENT_CATEGORIES,
   logbookApi,
   peminjamanApi,
   peralatanApi,
   akunApi,
   markNotificationsAsReadByRef,
 } from "../../shared/services/api.js";
+import { Tabs } from "../../shared/components/ui/index.js";
 import WorkflowGuide from "../../shared/components/ui/WorkflowGuide.jsx";
 import TableFilters from "../../shared/components/ui/TableFilters.jsx";
 import Pagination, { usePagination } from "../../shared/components/ui/Pagination.jsx";
@@ -1098,6 +1101,7 @@ export default function LoanApproval({ onNavigate }) {
 
   // Filter & Search
   const [searchQuery, setSearchQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("SEMUA");
   const [roleFilter, setRoleFilter] = useState("SEMUA");
   // 'SEMUA' | 'peminjam' | 'pengelola' | 'manajer_peminjam' | 'manager_lab'
@@ -1109,6 +1113,10 @@ export default function LoanApproval({ onNavigate }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [alternativeEquipmentId, setAlternativeEquipmentId] = useState("");
   const [equipmentList, setEquipmentList] = useState([]);
+  const [allEquipmentMap, setAllEquipmentMap] = useState(() => ({
+    byId: new Map(),
+    byAsset: new Map(),
+  }));
   const [userSavedSig, setUserSavedSig] = useState("");
 
   // Muat tanda tangan akun dan master lab
@@ -1187,49 +1195,6 @@ export default function LoanApproval({ onNavigate }) {
   const [isLogbookLoading, setIsLogbookLoading] = useState(false);
   const [logbookError, setLogbookError] = useState(null);
   const [expandedLoanLogId, setExpandedLoanLogId] = useState(null);
-  // Menu dropdown cetak PDF di kolom Aksi tabel (khusus peminjaman eksternal)
-  const [pdfMenuState, setPdfMenuState] = useState(null);
-  const pdfMenuRef = useRef(null);
-
-  useEffect(() => {
-    if (!pdfMenuState) return undefined;
-    function handleOutsideClick(event) {
-      if (pdfMenuRef.current?.contains(event.target)) return;
-      if (event.target?.closest?.("[data-pdf-menu-trigger='true']")) return;
-      setPdfMenuState(null);
-    }
-    function handleKeyDown(event) {
-      if (event.key === "Escape") setPdfMenuState(null);
-    }
-    function handleCloseOnMove() {
-      setPdfMenuState(null);
-    }
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("scroll", handleCloseOnMove, true);
-    window.addEventListener("resize", handleCloseOnMove);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("scroll", handleCloseOnMove, true);
-      window.removeEventListener("resize", handleCloseOnMove);
-    };
-  }, [pdfMenuState]);
-
-  function handleTogglePdfMenu(event, loan) {
-    if (pdfMenuState?.loan?.id === loan.id) {
-      setPdfMenuState(null);
-      return;
-    }
-    const rect = event.currentTarget.getBoundingClientRect();
-    const openUp = window.innerHeight - rect.bottom < 110;
-    setPdfMenuState({
-      loan,
-      top: openUp ? rect.top - 4 : rect.bottom + 4,
-      right: Math.max(8, window.innerWidth - rect.right),
-      openUp,
-    });
-  }
 
   // Refs untuk navigasi langsung ke form tanpa scroll manual
   const decisionFormRef = useRef(null);
@@ -1497,13 +1462,23 @@ export default function LoanApproval({ onNavigate }) {
     return null;
   }
 
-  // Ambil daftar peralatan untuk opsi alternatif jika pengelola menolak
+  // Ambil daftar peralatan untuk opsi alternatif dan pemetaan kategori alat
   useEffect(() => {
     let cancelled = false;
     peralatanApi
       .getAll()
       .then((res) => {
         if (!cancelled && Array.isArray(res?.data)) {
+          const byId = new Map();
+          const byAsset = new Map();
+          res.data.forEach((item) => {
+            const eqId = getEquipmentId(item);
+            if (eqId != null) byId.set(String(eqId), item);
+            if (item.nomor_aset) {
+              byAsset.set(String(item.nomor_aset).trim().toLowerCase(), item);
+            }
+          });
+          setAllEquipmentMap({ byId, byAsset });
           setEquipmentList(
             res.data.filter(
               (item) =>
@@ -1526,19 +1501,8 @@ export default function LoanApproval({ onNavigate }) {
     const seq = ++loansRequestSeq.current;
     if (!silent) setIsLoansLoading(true);
     try {
-      const params = {};
-      if (roleFilter !== "SEMUA") {
-        params.peran = roleFilter;
-      }
-      if (statusFilter === "MENUNGGU_SAYA") {
-        params.menunggu_saya = true;
-      } else if (statusFilter === "TERLAMBAT") {
-        params.status = "SEDANG_DIPINJAM";
-      } else if (statusFilter !== "SEMUA") {
-        params.status = statusFilter;
-      }
-      const res = await peminjamanApi.getAll(params);
-      // Abaikan respons lama bila sudah ada permintaan yang lebih baru (mis. filter berganti)
+      const res = await peminjamanApi.getAll();
+      // Abaikan respons lama bila sudah ada permintaan yang lebih baru
       if (seq !== loansRequestSeq.current) return;
       if (res?.success && Array.isArray(res.data)) {
         setLoans(res.data);
@@ -1552,7 +1516,7 @@ export default function LoanApproval({ onNavigate }) {
 
   useEffect(() => {
     fetchLoans();
-  }, [roleFilter, statusFilter]);
+  }, []);
 
   // Sinkron otomatis antar role tanpa Ctrl+R: daftar dimuat ulang tiap 10 detik selama
   // tab terlihat, saat tab aktif kembali, dan seketika saat tab lain mengubah data peminjaman.
@@ -1667,6 +1631,54 @@ export default function LoanApproval({ onNavigate }) {
     printWindow.print();
   }
 
+  function getLoanEquipmentCategory(loan) {
+    const direct = loan?.peralatan?.kategori_peralatan?.nama_kategori;
+    if (direct) return direct;
+    const eqId = loan?.peralatan?.id ?? loan?.peralatan_id;
+    const matched =
+      (eqId != null ? allEquipmentMap.byId.get(String(eqId)) : null) ||
+      (loan?.peralatan?.nomor_aset
+        ? allEquipmentMap.byAsset.get(
+            String(loan.peralatan.nomor_aset).trim().toLowerCase(),
+          )
+        : null);
+    if (matched?.kategori_peralatan?.nama_kategori) {
+      return matched.kategori_peralatan.nama_kategori;
+    }
+    const catId = getEquipmentCategoryId(matched || loan?.peralatan);
+    const staticMatch = STATIC_EQUIPMENT_CATEGORIES.find((c) => c.id === catId);
+    return staticMatch?.label || "Kategori Umum";
+  }
+
+  function matchesRoleFilter(item, targetRole) {
+    if (targetRole === "SEMUA") return true;
+    const rel = getLoanUserRelationship(item);
+    if (rel.isAdmin) return true;
+    if (targetRole === "peminjam") {
+      return (
+        currentUserId > 0 &&
+        (item.peminjam?.user_id === currentUserId ||
+          item.peminjam_id === currentUserId)
+      );
+    }
+    if (targetRole === "pengelola") return Boolean(rel.isPengelola);
+    if (targetRole === "manajer_peminjam") {
+      return (
+        Boolean(rel.isManagerPeminjam) &&
+        item.approval_manager_peminjam?.status !== "skipped"
+      );
+    }
+    if (targetRole === "manager_lab") return Boolean(rel.isManagerLab);
+    return true;
+  }
+
+  const loanCategories = [
+    ...new Set(loans.map((item) => getLoanEquipmentCategory(item))),
+  ].sort((first, second) => first.localeCompare(second, "id-ID"));
+
+  const countLoansForRole = (targetRole) =>
+    loans.filter((item) => matchesRoleFilter(item, targetRole)).length;
+
   // Filter data sesuai filter bar & role perspective
   const filteredLoans = loans.filter((item) => {
     const q = searchQuery.toLowerCase();
@@ -1682,47 +1694,18 @@ export default function LoanApproval({ onNavigate }) {
       namaPeminjam.includes(q);
 
     if (!matchSearch) return false;
-
-    // Filter keterlibatan peran client-side
-    if (roleFilter !== "SEMUA") {
-      const rel = getLoanUserRelationship(item);
-      if (roleFilter === "peminjam" && !rel.isPeminjam && !rel.isAdmin)
-        return false;
-      if (roleFilter === "pengelola" && !rel.isPengelola && !rel.isAdmin)
-        return false;
-      if (
-        roleFilter === "manajer_peminjam" &&
-        (!rel.isManagerPeminjam ||
-          item.approval_manager_peminjam?.status === "skipped") &&
-        !rel.isAdmin
-      )
-        return false;
-      if (roleFilter === "manager_lab" && !rel.isManagerLab && !rel.isAdmin)
-        return false;
+    if (!matchesRoleFilter(item, roleFilter)) return false;
+    if (categoryFilter && getLoanEquipmentCategory(item) !== categoryFilter) {
+      return false;
     }
 
-    if (statusFilter === "MENUNGGU_SAYA") {
-      const pending = getPendingActionForUser(item);
-      return Boolean(
-        pending?.canReview ||
-        pending?.canHandover ||
-        pending?.canReturnConfirm ||
-        pending?.canReviewExtension,
-      );
-    }
     if (statusFilter === "TERLAMBAT") {
       return hariTerlambat(item) > 0;
     }
-    if (
-      statusFilter === "DISETUJUI" ||
-      statusFilter === "MENUNGGU_SERAH_TERIMA"
-    ) {
-      if (
-        item.status !== "MENUNGGU_SERAH_TERIMA" &&
-        item.status !== "DISETUJUI"
-      )
-        return false;
-    } else if (statusFilter !== "SEMUA" && item.status !== statusFilter) {
+    if (statusFilter === "KADALUARSA") {
+      return item.status === "KADALUARSA" || lewatTanggalBelumDiserahkan(item);
+    }
+    if (statusFilter !== "SEMUA" && item.status !== statusFilter) {
       return false;
     }
 
@@ -1731,7 +1714,7 @@ export default function LoanApproval({ onNavigate }) {
 
   const pagination = usePagination(
     filteredLoans.length,
-    `${searchQuery}\u0000${roleFilter}\u0000${statusFilter}`,
+    `${searchQuery}\u0000${roleFilter}\u0000${categoryFilter}\u0000${statusFilter}`,
   );
   const paginatedLoans = filteredLoans.slice(
     pagination.startIndex,
@@ -2682,8 +2665,8 @@ export default function LoanApproval({ onNavigate }) {
             </h1>
           </div>
           <p className="page-subtitle" style={{ marginTop: 4 }}>
-            Kelola pengajuan peminjaman, proses verifikasi persetujuan resmi,
-            dan pelaksanaan serah terima fisik peralatan laboratorium.
+            Kelola pengajuan peminjaman dan pelaksanaan serah terima fisik
+            peralatan laboratorium.
           </p>
         </div>
       </div>
@@ -2724,8 +2707,119 @@ export default function LoanApproval({ onNavigate }) {
       />
 
       {/* ==================================================================== */}
-      {/* 2. BILAH FILTER & PENCARIAN                                          */}
+      {/* 2. TAB KETERLIBATAN & BILAH FILTER                                   */}
       {/* ==================================================================== */}
+      <Tabs
+        className="settings-tabs"
+        ariaLabel="Keterlibatan peminjaman"
+        activeId={roleFilter}
+        onChange={setRoleFilter}
+        tabs={[
+          {
+            id: "SEMUA",
+            idAttribute: "loan-tab-all",
+            label: (
+              <>
+                <FileText size={16} />
+                Semua Keterlibatan ({countLoansForRole("SEMUA")})
+              </>
+            ),
+          },
+          ...(currentUserRole === "staff"
+            ? [
+                {
+                  id: "peminjam",
+                  idAttribute: "loan-tab-peminjam",
+                  label: (
+                    <>
+                      <User size={16} />
+                      Sebagai Peminjam ({countLoansForRole("peminjam")})
+                    </>
+                  ),
+                },
+                {
+                  id: "pengelola",
+                  idAttribute: "loan-tab-pengelola",
+                  label: (
+                    <>
+                      <ClipboardCheck size={16} />
+                      Sebagai Pengelola Peralatan ({countLoansForRole("pengelola")})
+                    </>
+                  ),
+                },
+              ]
+            : []),
+          ...(currentUserRole === "manager"
+            ? [
+                {
+                  id: "manajer_peminjam",
+                  idAttribute: "loan-tab-manajer-peminjam",
+                  label: (
+                    <>
+                      <UserCheck size={16} />
+                      Sebagai Atasan Peminjam ({countLoansForRole("manajer_peminjam")})
+                    </>
+                  ),
+                },
+                {
+                  id: "manager_lab",
+                  idAttribute: "loan-tab-manager-lab",
+                  label: (
+                    <>
+                      <ShieldCheck size={16} />
+                      Sebagai Manager Lab Pemilik ({countLoansForRole("manager_lab")})
+                    </>
+                  ),
+                },
+              ]
+            : []),
+          ...(currentUserRole === "admin"
+            ? [
+                {
+                  id: "peminjam",
+                  idAttribute: "loan-tab-peminjam",
+                  label: (
+                    <>
+                      <User size={16} />
+                      Peran Peminjam ({countLoansForRole("peminjam")})
+                    </>
+                  ),
+                },
+                {
+                  id: "pengelola",
+                  idAttribute: "loan-tab-pengelola",
+                  label: (
+                    <>
+                      <ClipboardCheck size={16} />
+                      Peran Pengelola Peralatan ({countLoansForRole("pengelola")})
+                    </>
+                  ),
+                },
+                {
+                  id: "manajer_peminjam",
+                  idAttribute: "loan-tab-manajer-peminjam",
+                  label: (
+                    <>
+                      <UserCheck size={16} />
+                      Peran Atasan Peminjam ({countLoansForRole("manajer_peminjam")})
+                    </>
+                  ),
+                },
+                {
+                  id: "manager_lab",
+                  idAttribute: "loan-tab-manager-lab",
+                  label: (
+                    <>
+                      <ShieldCheck size={16} />
+                      Peran Manager Lab Pemilik ({countLoansForRole("manager_lab")})
+                    </>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
+
       <TableFilters
         fields={[
           {
@@ -2738,50 +2832,26 @@ export default function LoanApproval({ onNavigate }) {
           },
           {
             type: "select",
-            id: "loan-involvement",
-            label: "Keterlibatan",
-            placeholder: "Semua keterlibatan",
-            placeholderValue: "SEMUA",
-            value: roleFilter,
-            onChange: (e) => setRoleFilter(e.target.value),
-            options: [
-              ...(currentUserRole === "staff"
-                ? [
-                  { value: "peminjam", label: "Sebagai Peminjam" },
-                  { value: "pengelola", label: "Sebagai Pengelola Peralatan" },
-                ]
-                : []),
-              ...(currentUserRole === "manager"
-                ? [
-                  { value: "manajer_peminjam", label: "Sebagai Atasan Peminjam" },
-                  { value: "manager_lab", label: "Sebagai Manager Lab Pemilik" },
-                ]
-                : []),
-              ...(currentUserRole === "admin"
-                ? [
-                  { value: "peminjam", label: "Peran Peminjam" },
-                  { value: "pengelola", label: "Peran Pengelola Peralatan" },
-                  { value: "manajer_peminjam", label: "Peran Atasan Peminjam" },
-                  { value: "manager_lab", label: "Peran Manager Lab Pemilik" },
-                ]
-                : []),
-            ],
+            id: "loan-category",
+            label: "Kategori Alat",
+            placeholder: "Semua kategori",
+            placeholderValue: "",
+            value: categoryFilter,
+            onChange: (e) => setCategoryFilter(e.target.value),
+            options: loanCategories.map((category) => ({
+              value: category,
+              label: category,
+            })),
           },
           {
             type: "select",
-            id: "loan-activity",
-            label: "Aktivitas",
-            placeholder: "Semua aktivitas",
+            id: "loan-status",
+            label: "Status",
+            placeholder: "Semua status",
             placeholderValue: "SEMUA",
             value: statusFilter,
             onChange: (e) => setStatusFilter(e.target.value),
             options: [
-              { value: "MENUNGGU_SAYA", label: "Menunggu Tindakan Saya" },
-              { value: "MENUNGGU_MANAGER_PEMINJAM", label: "Menunggu Atasan Peminjam" },
-              { value: "MENUNGGU_PENGELOLA", label: "Menunggu Review Pengelola" },
-              { value: "MENUNGGU_MANAGER_LAB", label: "Menunggu Manager Lab" },
-              { value: "DISETUJUI", label: "Disetujui (Cek Pengelola)" },
-              { value: "SIAP_DISERAHKAN", label: "Siap Diserahkan (TTD Peminjam)" },
               { value: "SEDANG_DIPINJAM", label: "Sedang Dipinjam" },
               { value: "TERLAMBAT", label: "Belum Dikembalikan (Terlambat)" },
               { value: "KADALUARSA", label: "Kadaluarsa" },
@@ -2797,7 +2867,7 @@ export default function LoanApproval({ onNavigate }) {
             className="btn btn-secondary"
             onClick={() => {
               setSearchQuery("");
-              setRoleFilter("SEMUA");
+              setCategoryFilter("");
               setStatusFilter("SEMUA");
             }}
             title="Reset filter"
@@ -3517,18 +3587,11 @@ export default function LoanApproval({ onNavigate }) {
                           {serahTerimaSelesai(loan) && (
                             <button
                               type="button"
-                              data-pdf-menu-trigger="true"
                               className="btn btn-secondary btn-sm"
-                              onClick={(e) =>
+                              onClick={() =>
                                 loan.is_eksternal
-                                  ? handleTogglePdfMenu(e, loan)
+                                  ? exportLoanF005Pdf(loan)
                                   : exportLoanF006Pdf(loan)
-                              }
-                              aria-haspopup={loan.is_eksternal ? "menu" : undefined}
-                              aria-expanded={
-                                loan.is_eksternal
-                                  ? pdfMenuState?.loan?.id === loan.id
-                                  : undefined
                               }
                               style={{
                                 display: "inline-flex",
@@ -3548,12 +3611,11 @@ export default function LoanApproval({ onNavigate }) {
                               }}
                               title={
                                 loan.is_eksternal
-                                  ? "Pilih dokumen PDF (Surat Peminjaman / Surat Membawa Peralatan)"
+                                  ? "Cetak PDF Surat Membawa Peralatan"
                                   : "Cetak PDF Surat Peminjaman Peralatan"
                               }
                             >
                               <Printer size={12} /> PDF
-                              {loan.is_eksternal && <ChevronDown size={12} />}
                             </button>
                           )}
                         </div>
@@ -3739,50 +3801,37 @@ export default function LoanApproval({ onNavigate }) {
                   >
                     {/* Tombol cetak surat hanya setelah serah terima keluar selesai */}
                     {serahTerimaSelesai(selectedLoan) && (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          style={{
-                            fontSize: "12px",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            fontWeight: 600,
-                            color: "#1e40af",
-                            borderColor: "#bfdbfe",
-                            background: "#eff6ff",
-                            padding: "5px 12px",
-                            height: "32px",
-                          }}
-                          onClick={() => exportLoanF006Pdf(selectedLoan)}
-                          title="Cetak PDF Surat Peminjaman Peralatan"
-                        >
-                          <Printer size={14} /> Surat Peminjaman (PDF)
-                        </button>
-                        {selectedLoan.is_eksternal && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            style={{
-                              fontSize: "12px",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 5,
-                              fontWeight: 600,
-                              color: "#0f766e",
-                              borderColor: "#99f6e4",
-                              background: "#f0fdfa",
-                              padding: "5px 12px",
-                              height: "32px",
-                            }}
-                            onClick={() => exportLoanF005Pdf(selectedLoan)}
-                            title="Cetak PDF Surat Membawa Peralatan (TLKM13/F/005)"
-                          >
-                            <Printer size={14} /> Surat Membawa (PDF)
-                          </button>
-                        )}
-                      </>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{
+                          fontSize: "12px",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          fontWeight: 600,
+                          color: "#1e40af",
+                          borderColor: "#bfdbfe",
+                          background: "#eff6ff",
+                          padding: "5px 12px",
+                          height: "32px",
+                        }}
+                        onClick={() =>
+                          selectedLoan.is_eksternal
+                            ? exportLoanF005Pdf(selectedLoan)
+                            : exportLoanF006Pdf(selectedLoan)
+                        }
+                        title={
+                          selectedLoan.is_eksternal
+                            ? "Cetak PDF Surat Membawa Peralatan (TLKM13/F/005)"
+                            : "Cetak PDF Surat Peminjaman Peralatan"
+                        }
+                      >
+                        <Printer size={14} />{" "}
+                        {selectedLoan.is_eksternal
+                          ? "Surat Membawa (PDF)"
+                          : "Surat Peminjaman (PDF)"}
+                      </button>
                     )}
                     <button
                       type="button"
@@ -7610,65 +7659,52 @@ export default function LoanApproval({ onNavigate }) {
                         height: "32px",
                         boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
                       }}
+                      title={
+                        selectedLoan.is_eksternal
+                          ? "Cetak PDF Surat Membawa Peralatan (TLKM13/F/005)"
+                          : "Cetak PDF Surat Peminjaman Peralatan"
+                      }
                       onClick={() =>
-                        exportLoanF006Pdf(selectedLoan, {
-                          checkoutSigPengelola,
-                          checkoutSigPeminjam,
-                        })
+                        selectedLoan.is_eksternal
+                          ? exportLoanF005Pdf(selectedLoan, {
+                              checkoutSigPengelola,
+                              checkoutSigPeminjam,
+                            })
+                          : exportLoanF006Pdf(selectedLoan, {
+                              checkoutSigPengelola,
+                              checkoutSigPeminjam,
+                            })
                       }
                     >
                       <Printer size={14} />{" "}
-                      {selectedLoan.is_eksternal ? "Surat Peminjaman (PDF)" : "Cetak PDF"}
+                      {selectedLoan.is_eksternal
+                        ? "Surat Membawa (PDF)"
+                        : "Surat Peminjaman (PDF)"}
                     </button>
-                    {selectedLoan.is_eksternal && (
+                    {!selectedLoan.is_eksternal && (
                       <button
                         type="button"
                         className="btn btn-sm btn-secondary"
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
-                          gap: 6,
+                          gap: 5,
                           fontWeight: 600,
                           fontSize: "12px",
                           padding: "6px 12px",
                           height: "32px",
-                          color: "#0f766e",
-                          borderColor: "#99f6e4",
-                          background: "#f0fdfa",
                         }}
-                        title="Cetak PDF Surat Membawa Peralatan (TLKM13/F/005)"
+                        title="Unduh format dokumen Word (.doc)"
                         onClick={() =>
-                          exportLoanF005Pdf(selectedLoan, {
+                          exportLoanF006Word(selectedLoan, {
                             checkoutSigPengelola,
                             checkoutSigPeminjam,
                           })
                         }
                       >
-                        <Printer size={14} /> Surat Membawa (PDF)
+                        <Download size={13} /> Word
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-secondary"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        fontWeight: 600,
-                        fontSize: "12px",
-                        padding: "6px 12px",
-                        height: "32px",
-                      }}
-                      title="Unduh format dokumen Word (.doc)"
-                      onClick={() =>
-                        exportLoanF006Word(selectedLoan, {
-                          checkoutSigPengelola,
-                          checkoutSigPeminjam,
-                        })
-                      }
-                    >
-                      <Download size={13} /> Word
-                    </button>
                   </div>
                   )}
                 </div>
@@ -9558,97 +9594,6 @@ export default function LoanApproval({ onNavigate }) {
             document.body,
           );
         })()}
-
-      {/* Dropdown Cetak PDF untuk Peminjaman Eksternal di Kolom Aksi Tabel */}
-      {pdfMenuState &&
-        createPortal(
-          <div
-            ref={pdfMenuRef}
-            role="menu"
-            style={{
-              position: "fixed",
-              top: pdfMenuState.top,
-              right: pdfMenuState.right,
-              transform: pdfMenuState.openUp ? "translateY(-100%)" : "none",
-              zIndex: 1200,
-              minWidth: "215px",
-              background: "#ffffff",
-              border: "1px solid #cbd5e1",
-              borderRadius: "8px",
-              boxShadow: "0 10px 25px rgba(15, 23, 42, 0.14)",
-              padding: "4px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "2px",
-            }}
-          >
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const targetLoan = pdfMenuState.loan;
-                setPdfMenuState(null);
-                exportLoanF006Pdf(targetLoan);
-              }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                width: "100%",
-                padding: "7px 10px",
-                border: "none",
-                borderRadius: "6px",
-                background: "transparent",
-                color: "#1e40af",
-                fontSize: "12px",
-                fontWeight: 600,
-                textAlign: "left",
-                cursor: "pointer",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = "#eff6ff";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = "transparent";
-              }}
-            >
-              <Printer size={13} /> Surat Peminjaman Peralatan
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const targetLoan = pdfMenuState.loan;
-                setPdfMenuState(null);
-                exportLoanF005Pdf(targetLoan);
-              }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                width: "100%",
-                padding: "7px 10px",
-                border: "none",
-                borderRadius: "6px",
-                background: "transparent",
-                color: "#0f766e",
-                fontSize: "12px",
-                fontWeight: 600,
-                textAlign: "left",
-                cursor: "pointer",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = "#f0fdfa";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = "transparent";
-              }}
-            >
-              <Printer size={13} /> Surat Membawa Peralatan
-            </button>
-          </div>,
-          document.body,
-        )}
     </div>
   );
 }

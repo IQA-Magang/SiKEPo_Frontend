@@ -761,6 +761,7 @@ export const penggunaanApi = {
     const query = new URLSearchParams();
     if (params.from) query.set('from', params.from);
     if (params.to) query.set('to', params.to);
+    if (params.q) query.set('q', params.q);
     query.set('page', String(params.page || 1));
     query.set('limit', String(params.limit || 20));
     return fetchWithAuth(`/api/peralatan/${peralatanId}/penggunaan?${query}`);

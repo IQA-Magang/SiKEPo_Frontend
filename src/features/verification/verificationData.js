@@ -117,9 +117,23 @@ export function getApplicableRequirements(equipment, requirements) {
     ? requirements
     : { ...requirements, metrologi: "-" };
 
-  return isFirmwareOptionalForEquipment(equipment)
+  const withOptionalFirmware = isFirmwareOptionalForEquipment(equipment)
     ? { ...applicableRequirements, firmware: "K" }
     : applicableRequirements;
+
+  return hasCalibrationCertificate(equipment)
+    ? withOptionalFirmware
+    : { ...withOptionalFirmware, sertifikat: "K" };
+}
+
+export function hasCalibrationCertificate(equipment) {
+  const detail = equipment?.detail || {};
+  return Boolean(
+    detail.no_sertifikat ||
+      detail.sertifikat_pdf ||
+      equipment?.no_sertifikat ||
+      equipment?.sertifikat_pdf,
+  );
 }
 
 export function isFirmwareOptionalForEquipment(equipment) {

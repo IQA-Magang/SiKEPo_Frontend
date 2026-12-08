@@ -25,6 +25,7 @@ import {
   getEquipmentInspectionMethod,
   getApplicableRequirements,
   getAutomaticFollowUp,
+  hasCalibrationCertificate,
   isFirmwareOptionalForEquipment,
 } from "./verificationData.js";
 
@@ -256,10 +257,12 @@ export default function VerificationManagement({
     const verificationResults = Object.fromEntries(
       CHECKS.map((key) => [
         key,
-        applicableRequirements[key] === "K" &&
-        !form.hasil_verifikasi[key]?.trim()
+        key === "sertifikat" && !hasCalibrationCertificate(equipmentInfo)
           ? "TB"
-          : form.hasil_verifikasi[key],
+          : applicableRequirements[key] === "K" &&
+              !form.hasil_verifikasi[key]?.trim()
+            ? "TB"
+            : form.hasil_verifikasi[key],
       ]),
     );
     const applicableKeys = CHECKS.filter(

@@ -6,6 +6,7 @@ import {
   kategoriPeralatanApi,
   peralatanApi,
 } from '../../../shared/services/api.js';
+import { useLiveRefresh } from '../../../shared/lib/liveSync.js';
 import { useToast } from '../../../app/providers/ToastContext.jsx';
 import { getUserRole } from '../../../shared/utils/permissions.js';
 import {
@@ -31,9 +32,11 @@ export default function CategoryManagement() {
   const [editingCategory, setEditingCategory] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  async function loadData() {
-    setLoading(true);
-    setLoadError('');
+  async function loadData({ silent = false } = {}) {
+    if (!silent) {
+      setLoading(true);
+      setLoadError('');
+    }
 
     try {
       const categoryResponse = await kategoriPeralatanApi.getAll();
@@ -44,16 +47,24 @@ export default function CategoryManagement() {
 
       setCategories(categoryResponse.data || []);
       setCounts(countEquipmentByCategory(equipment));
+      if (silent) setLoadError('');
     } catch (err) {
-      setLoadError(err.message || 'Gagal memuat data kategori peralatan.');
+      if (!silent) {
+        setLoadError(err.message || 'Gagal memuat data kategori peralatan.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
   useEffect(() => {
     loadData();
   }, []);
+
+  useLiveRefresh(() => loadData({ silent: true }), {
+    topics: ['kategori-peralatan', 'peralatan'],
+    interval: 10000,
+  });
 
   async function saveCategory(event) {
     event.preventDefault();

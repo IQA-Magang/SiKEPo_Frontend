@@ -1,27 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Package, Building2, DoorOpen, Users, Plus, Bell, RefreshCw, ClipboardCheck, AlertTriangle, Clock3, CheckCircle2, CalendarDays, ArrowRight, ChevronLeft, ChevronRight, FileSignature } from 'lucide-react';
-import { getCurrentUser, getEquipmentCategoryId, STATIC_EQUIPMENT_CATEGORIES, usersApi, labsApi, ruanganApi, kelompokAssetApi, peralatanApi, kategoriPeralatanApi, notificationApi, peminjamanApi, markNotificationsAsReadByRef, kalibrasiApi, verifikasiFungsiApi, getAllPemeriksaanSchedules } from '../../shared/services/api.js';
+import { getEquipmentCategoryId, STATIC_EQUIPMENT_CATEGORIES, usersApi, labsApi, ruanganApi, kelompokAssetApi, peralatanApi, kategoriPeralatanApi, notificationApi, peminjamanApi, markNotificationsAsReadByRef, kalibrasiApi, verifikasiFungsiApi, getAllPemeriksaanSchedules } from '../../shared/services/api.js';
 import { can, ACCESS, ACTIONS } from '../../shared/utils/permissions.js';
 import DataTable from '../../shared/components/ui/DataTable.jsx';
+import { useLiveRefresh } from '../../shared/lib/liveSync.js';
 
 // ------------------------------------------------------------------
 // Dashboard: tampilan berbeda berdasarkan role
 // ------------------------------------------------------------------
 export default function Dashboard({ onNavigate }) {
-  const user = getCurrentUser();
-  const role = user?.role || 'staff';
-
   return (
     <div className="page-container fade-in-up">
-      {role === 'admin' ? (
-        <AdminDashboard onNavigate={onNavigate} />
-      ) : (
-        <>
-          <ScheduleDateCards onNavigate={onNavigate} />
-          {role === 'manager' && <ManagerDashboard onNavigate={onNavigate} user={user} />}
-          {role === 'staff' && <StaffDashboard onNavigate={onNavigate} user={user} />}
-        </>
-      )}
+      <ScheduleDateCards onNavigate={onNavigate} />
     </div>
   );
 }
@@ -37,290 +27,297 @@ function ScheduleDateCards({ onNavigate }) {
     return new Date(today.getFullYear(), today.getMonth(), 1);
   });
   const [selectedDate, setSelectedDate] = useState(() => getLocalDateKey(new Date()));
+  const agendaRef = useRef(null);
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const [equipmentResult, categoryResult, loanResult, pemeriksaanResult] = await Promise.allSettled([
-          peralatanApi.getAll(),
-          kategoriPeralatanApi.getAll(),
-          peminjamanApi.getAll(),
-          getAllPemeriksaanSchedules({ silent: true }),
-        ]);
+  async function load({ silent = false } = {}) {
+    if (!silent) setLoading(true);
+    try {
+      const [equipmentResult, categoryResult, loanResult, pemeriksaanResult] = await Promise.allSettled([
+        peralatanApi.getAll(),
+        kategoriPeralatanApi.getAll(),
+        peminjamanApi.getAll(),
+        getAllPemeriksaanSchedules({ silent: true }),
+      ]);
 
-        if (equipmentResult.status === 'rejected') {
-          throw new Error(equipmentResult.reason?.message || 'Gagal memuat data peralatan.');
-        }
-        if (categoryResult.status === 'rejected') {
-          throw new Error(categoryResult.reason?.message || 'Gagal memuat data kategori.');
-        }
+      if (equipmentResult.status === 'rejected') {
+        throw new Error(equipmentResult.reason?.message || 'Gagal memuat data peralatan.');
+      }
+      if (categoryResult.status === 'rejected') {
+        throw new Error(categoryResult.reason?.message || 'Gagal memuat data kategori.');
+      }
 
-        const equipmentResponse = equipmentResult.value;
-        const categoryResponse = categoryResult.value;
-        const loanResponse = loanResult.status === 'fulfilled' ? loanResult.value : { data: [] };
-        const pemeriksaanSchedules = pemeriksaanResult.status === 'fulfilled' ? pemeriksaanResult.value : [];
+      const equipmentResponse = equipmentResult.value;
+      const categoryResponse = categoryResult.value;
+      const loanResponse = loanResult.status === 'fulfilled' ? loanResult.value : { data: [] };
+      const pemeriksaanSchedules = pemeriksaanResult.status === 'fulfilled' ? pemeriksaanResult.value : [];
 
-        if (
-          !Array.isArray(equipmentResponse?.data) ||
-          !Array.isArray(categoryResponse?.data)
-        ) {
-          throw new Error('Format data peralatan atau kategori tidak valid.');
-        }
-        if (!Array.isArray(loanResponse?.data)) {
-          loanResponse.data = [];
-        }
-        const equipmentById = new Map(
-          equipmentResponse.data.map((equipment) => [
-            String(equipment.id ?? equipment.peralatan_id),
-            equipment,
-          ])
-        );
+      if (
+        !Array.isArray(equipmentResponse?.data) ||
+        !Array.isArray(categoryResponse?.data)
+      ) {
+        throw new Error('Format data peralatan atau kategori tidak valid.');
+      }
+      if (!Array.isArray(loanResponse?.data)) {
+        loanResponse.data = [];
+      }
+      const equipmentById = new Map(
+        equipmentResponse.data.map((equipment) => [
+          String(equipment.id ?? equipment.peralatan_id),
+          equipment,
+        ])
+      );
 
-        // Kalibrasi and verifikasi fungsi are only supported for equipment categories 1 and 2.
-        const supportedCycleEquipment = equipmentResponse.data.filter((equipment) =>
-          [1, 2].includes(getEquipmentCategoryId(equipment))
-        );
-        const cycleResults = await Promise.allSettled(
-          supportedCycleEquipment.map(async (equipment) => {
-            const equipmentId = equipment.id ?? equipment.peralatan_id;
-            const categoryId = getEquipmentCategoryId(equipment);
-            const [calibrationResult, verificationResult] = await Promise.allSettled([
-              kalibrasiApi.getByEquipment(equipmentId),
-              verifikasiFungsiApi.getByEquipment(equipmentId),
-            ]);
-            const calibrationData = calibrationResult.status === 'fulfilled' &&
-              Array.isArray(calibrationResult.value?.data)
-              ? calibrationResult.value.data
-              : [];
-            const verificationData = verificationResult.status === 'fulfilled' &&
-              Array.isArray(verificationResult.value?.data)
-              ? verificationResult.value.data
-              : [];
+      // Kalibrasi and verifikasi fungsi are only supported for equipment categories 1 and 2.
+      const supportedCycleEquipment = equipmentResponse.data.filter((equipment) =>
+        [1, 2].includes(getEquipmentCategoryId(equipment))
+      );
+      const cycleResults = await Promise.allSettled(
+        supportedCycleEquipment.map(async (equipment) => {
+          const equipmentId = equipment.id ?? equipment.peralatan_id;
+          const categoryId = getEquipmentCategoryId(equipment);
+          const [calibrationResult, verificationResult] = await Promise.allSettled([
+            kalibrasiApi.getByEquipment(equipmentId),
+            verifikasiFungsiApi.getByEquipment(equipmentId),
+          ]);
+          const calibrationData = calibrationResult.status === 'fulfilled' &&
+            Array.isArray(calibrationResult.value?.data)
+            ? calibrationResult.value.data
+            : [];
+          const verificationData = verificationResult.status === 'fulfilled' &&
+            Array.isArray(verificationResult.value?.data)
+            ? verificationResult.value.data
+            : [];
 
-            const toEvents = (records, kind, eventLabel, scheduleType) => {
-              const events = [];
-              records.forEach((cycle) => {
-                if (['direncanakan', 'dalam_proses'].includes(cycle.status)) {
-                  const rawDue = kind === 'calibration-cycle'
-                    ? cycle.tgl_jatuh_tempo || cycle.perkiraan_kembali || cycle.tanggal_keluar
-                    : cycle.tgl_jatuh_tempo;
-                  const dueDate = rawDue ? String(rawDue).slice(0, 10) : '';
-                  if (dueDate && !Number.isNaN(new Date(`${dueDate}T00:00:00`).getTime())) {
-                    events.push({
-                      ...cycle,
-                      id: `periodic-${kind}-${cycle.id}`,
-                      cycleId: cycle.id,
-                      kind,
-                      jenis_jadwal: scheduleType,
-                      eventLabel,
-                      equipment,
-                      categoryId: categoryId != null ? String(categoryId) : '',
-                      startDate: dueDate,
-                      endDate: dueDate,
-                      dueDate,
-                    });
-                  }
-                } else if (cycle.status === 'selesai') {
-                  const rawDone = kind === 'calibration-cycle'
-                    ? cycle.tgl_kalibrasi || cycle.updated_at
-                    : cycle.tgl_pemeriksaan_terakhir || cycle.updated_at;
-                  const doneDate = rawDone ? String(rawDone).slice(0, 10) : '';
-                  if (doneDate && !Number.isNaN(new Date(`${doneDate}T00:00:00`).getTime())) {
-                    events.push({
-                      ...cycle,
-                      id: `periodic-${kind}-${cycle.id}-completed`,
-                      cycleId: cycle.id,
-                      kind,
-                      jenis_jadwal: scheduleType,
-                      eventLabel: `${eventLabel} (Disetujui)`,
-                      equipment,
-                      categoryId: categoryId != null ? String(categoryId) : '',
-                      startDate: doneDate,
-                      endDate: doneDate,
-                      dueDate: doneDate,
-                      isApproved: true,
-                    });
-                  }
-
-                  const rawNext = cycle.tgl_jatuh_tempo;
-                  const nextDate = rawNext ? String(rawNext).slice(0, 10) : '';
-                  if (nextDate && nextDate !== doneDate && !Number.isNaN(new Date(`${nextDate}T00:00:00`).getTime())) {
-                    events.push({
-                      ...cycle,
-                      id: `periodic-${kind}-${cycle.id}-next`,
-                      cycleId: cycle.id,
-                      kind,
-                      jenis_jadwal: scheduleType,
-                      eventLabel: `Jadwal ${eventLabel}`,
-                      equipment,
-                      categoryId: categoryId != null ? String(categoryId) : '',
-                      startDate: nextDate,
-                      endDate: nextDate,
-                      dueDate: nextDate,
-                      status: 'direncanakan',
-                    });
-                  }
+          const toEvents = (records, kind, eventLabel, scheduleType) => {
+            const events = [];
+            records.forEach((cycle) => {
+              if (['direncanakan', 'dalam_proses'].includes(cycle.status)) {
+                const rawDue = kind === 'calibration-cycle'
+                  ? cycle.tgl_jatuh_tempo || cycle.perkiraan_kembali || cycle.tanggal_keluar
+                  : cycle.tgl_jatuh_tempo;
+                const dueDate = rawDue ? String(rawDue).slice(0, 10) : '';
+                if (dueDate && !Number.isNaN(new Date(`${dueDate}T00:00:00`).getTime())) {
+                  events.push({
+                    ...cycle,
+                    id: `periodic-${kind}-${cycle.id}`,
+                    cycleId: cycle.id,
+                    kind,
+                    jenis_jadwal: scheduleType,
+                    eventLabel,
+                    equipment,
+                    categoryId: categoryId != null ? String(categoryId) : '',
+                    startDate: dueDate,
+                    endDate: dueDate,
+                    dueDate,
+                  });
                 }
-              });
-              return events;
-            };
+              } else if (cycle.status === 'selesai') {
+                const rawDone = kind === 'calibration-cycle'
+                  ? cycle.tgl_kalibrasi || cycle.updated_at
+                  : cycle.tgl_pemeriksaan_terakhir || cycle.updated_at;
+                const doneDate = rawDone ? String(rawDone).slice(0, 10) : '';
+                if (doneDate && !Number.isNaN(new Date(`${doneDate}T00:00:00`).getTime())) {
+                  events.push({
+                    ...cycle,
+                    id: `periodic-${kind}-${cycle.id}-completed`,
+                    cycleId: cycle.id,
+                    kind,
+                    jenis_jadwal: scheduleType,
+                    eventLabel: `${eventLabel} (Disetujui)`,
+                    equipment,
+                    categoryId: categoryId != null ? String(categoryId) : '',
+                    startDate: doneDate,
+                    endDate: doneDate,
+                    dueDate: doneDate,
+                    isApproved: true,
+                  });
+                }
 
-            return [
-              ...toEvents(calibrationData, 'calibration-cycle', 'Kalibrasi', 'kalibrasi'),
-              ...toEvents(verificationData, 'verification-cycle', 'Verifikasi Fungsi', 'verifikasi_fungsi'),
-            ];
-          })
-        );
-        const periodicSchedules = cycleResults
-          .filter((result) => result.status === 'fulfilled')
-          .flatMap((result) => result.value);
-
-        setCategories(
-          STATIC_EQUIPMENT_CATEGORIES.map((category) => {
-            const backendCategory = categoryResponse.data.find(
-              (item) => String(item.id) === String(category.id)
-            );
-            return {
-              id: category.id,
-              nama_kategori: backendCategory?.nama_kategori || category.label,
-            };
-          })
-        );
-
-        // Jadwal pengecekan antara & pemeliharaan — masuk kalender aktivitas peralatan
-        const pemeriksaanEvents = [];
-        if (Array.isArray(pemeriksaanSchedules)) {
-          pemeriksaanSchedules.forEach((s) => {
-            const equipmentItem = equipmentById.get(String(s.peralatan_id));
-            const categoryId = getEquipmentCategoryId(equipmentItem) ?? '';
-            const baseLabel = s.jenis_jadwal === 'pengecekan_antara'
-              ? 'Pengecekan Antara'
-              : 'Pemeliharaan';
-
-            if (s.status_realisasi === 'Terjadwal') {
-              const dueDate = s.tanggal_jatuh_tempo ? String(s.tanggal_jatuh_tempo).slice(0, 10) : '';
-              if (dueDate && !Number.isNaN(new Date(`${dueDate}T00:00:00`).getTime())) {
-                pemeriksaanEvents.push({
-                  ...s,
-                  id: `pemeriksaan-${s.id}`,
-                  kind: 'pemeriksaan',
-                  eventLabel: baseLabel,
-                  equipment: equipmentItem || null,
-                  categoryId: categoryId ? String(categoryId) : '',
-                  startDate: dueDate,
-                  endDate: dueDate,
-                  dueDate,
-                });
+                const rawNext = cycle.tgl_jatuh_tempo;
+                const nextDate = rawNext ? String(rawNext).slice(0, 10) : '';
+                if (nextDate && nextDate !== doneDate && !Number.isNaN(new Date(`${nextDate}T00:00:00`).getTime())) {
+                  events.push({
+                    ...cycle,
+                    id: `periodic-${kind}-${cycle.id}-next`,
+                    cycleId: cycle.id,
+                    kind,
+                    jenis_jadwal: scheduleType,
+                    eventLabel: `Jadwal ${eventLabel}`,
+                    equipment,
+                    categoryId: categoryId != null ? String(categoryId) : '',
+                    startDate: nextDate,
+                    endDate: nextDate,
+                    dueDate: nextDate,
+                    status: 'direncanakan',
+                  });
+                }
               }
-            } else if (s.status_realisasi === 'Menunggu Verifikasi') {
-              const actionDate = s.tanggal_realisasi || s.tanggal_jatuh_tempo;
-              const dateStr = actionDate ? String(actionDate).slice(0, 10) : '';
-              if (dateStr && !Number.isNaN(new Date(`${dateStr}T00:00:00`).getTime())) {
-                pemeriksaanEvents.push({
-                  ...s,
-                  id: `pemeriksaan-${s.id}-pending`,
-                  kind: 'pemeriksaan',
-                  eventLabel: `${baseLabel} (Menunggu Verifikasi)`,
-                  equipment: equipmentItem || null,
-                  categoryId: categoryId ? String(categoryId) : '',
-                  startDate: dateStr,
-                  endDate: dateStr,
-                  dueDate: dateStr,
-                });
-              }
-            } else if (s.status_realisasi === 'Disetujui') {
-              const doneDateRaw = s.tanggal_realisasi || s.tanggal_terakhir || s.updated_at;
-              const doneDate = doneDateRaw ? String(doneDateRaw).slice(0, 10) : '';
-              if (doneDate && !Number.isNaN(new Date(`${doneDate}T00:00:00`).getTime())) {
-                pemeriksaanEvents.push({
-                  ...s,
-                  id: `pemeriksaan-${s.id}-approved`,
-                  kind: 'pemeriksaan',
-                  eventLabel: `${baseLabel} (Disetujui)`,
-                  equipment: equipmentItem || null,
-                  categoryId: categoryId ? String(categoryId) : '',
-                  startDate: doneDate,
-                  endDate: doneDate,
-                  dueDate: doneDate,
-                  isApproved: true,
-                });
-              }
+            });
+            return events;
+          };
 
-              const nextDueRaw = s.tanggal_jatuh_tempo;
-              const nextDue = nextDueRaw ? String(nextDueRaw).slice(0, 10) : '';
-              if (nextDue && nextDue !== doneDate && !Number.isNaN(new Date(`${nextDue}T00:00:00`).getTime())) {
-                pemeriksaanEvents.push({
-                  ...s,
-                  id: `pemeriksaan-${s.id}-next`,
-                  kind: 'pemeriksaan',
-                  eventLabel: `Jadwal ${baseLabel}`,
-                  equipment: equipmentItem || null,
-                  categoryId: categoryId ? String(categoryId) : '',
-                  startDate: nextDue,
-                  endDate: nextDue,
-                  dueDate: nextDue,
-                  status_realisasi: 'Terjadwal',
-                });
-              }
-            }
-          });
-        }
+          return [
+            ...toEvents(calibrationData, 'calibration-cycle', 'Kalibrasi', 'kalibrasi'),
+            ...toEvents(verificationData, 'verification-cycle', 'Verifikasi Fungsi', 'verifikasi_fungsi'),
+          ];
+        })
+      );
+      const periodicSchedules = cycleResults
+        .filter((result) => result.status === 'fulfilled')
+        .flatMap((result) => result.value);
 
-        const activeLoanStatuses = new Set([
-          'MENUNGGU_MANAGER_PEMINJAM',
-          'MENUNGGU_PENGELOLA',
-          'MENUNGGU_MANAGER_LAB',
-          'DISETUJUI',
-          'SIAP_DISERAHKAN',
-          'SEDANG_DIPINJAM',
-        ]);
-        const loanSchedules = loanResponse.data
-          .filter((loan) => activeLoanStatuses.has(String(loan.status || '').toUpperCase()))
-          .map((loan) => {
-            const equipment = equipmentById.get(String(loan.peralatan_id ?? loan.peralatan?.id))
-              || loan.peralatan;
-            const categoryId = getEquipmentCategoryId(equipment)
-              ?? Number(equipment?.kategori_peralatan?.id ?? equipment?.kategori?.id);
-            const startDate = loan.rencana_tanggal_keluar
-              ? String(loan.rencana_tanggal_keluar).slice(0, 10)
-              : '';
-            const endDate = loan.rencana_tanggal_kembali
-              ? String(loan.rencana_tanggal_kembali).slice(0, 10)
-              : '';
-            return {
-              ...loan,
-              id: `loan-${loan.id}`,
-              kind: 'loan',
-              eventLabel: 'Peminjaman',
-              equipment,
-              categoryId: Number.isInteger(categoryId) && categoryId > 0 ? String(categoryId) : '',
-              startDate,
-              endDate,
-              dueDate: endDate,
-            };
-          })
-          .filter((schedule) =>
-            schedule.startDate &&
-            schedule.endDate &&
-            schedule.startDate <= schedule.endDate &&
-            !Number.isNaN(new Date(`${schedule.startDate}T00:00:00`).getTime()) &&
-            !Number.isNaN(new Date(`${schedule.endDate}T00:00:00`).getTime())
+      setCategories(
+        STATIC_EQUIPMENT_CATEGORIES.map((category) => {
+          const backendCategory = categoryResponse.data.find(
+            (item) => String(item.id) === String(category.id)
           );
+          return {
+            id: category.id,
+            nama_kategori: backendCategory?.nama_kategori || category.label,
+          };
+        })
+      );
 
-        const schedules = [...periodicSchedules, ...pemeriksaanEvents, ...loanSchedules]
-          .sort((first, second) => first.startDate.localeCompare(second.startDate));
-        setItems(schedules);
-        setSelectedCategoryId('all');
-        setLoadError('');
-      } catch (err) {
+      // Jadwal pengecekan antara & pemeliharaan — masuk kalender aktivitas peralatan
+      const pemeriksaanEvents = [];
+      if (Array.isArray(pemeriksaanSchedules)) {
+        pemeriksaanSchedules.forEach((s) => {
+          const equipmentItem = equipmentById.get(String(s.peralatan_id));
+          const categoryId = getEquipmentCategoryId(equipmentItem) ?? '';
+          const baseLabel = s.jenis_jadwal === 'pengecekan_antara'
+            ? 'Pengecekan Antara'
+            : 'Pemeliharaan';
+
+          if (s.status_realisasi === 'Terjadwal') {
+            const dueDate = s.tanggal_jatuh_tempo ? String(s.tanggal_jatuh_tempo).slice(0, 10) : '';
+            if (dueDate && !Number.isNaN(new Date(`${dueDate}T00:00:00`).getTime())) {
+              pemeriksaanEvents.push({
+                ...s,
+                id: `pemeriksaan-${s.id}`,
+                kind: 'pemeriksaan',
+                eventLabel: baseLabel,
+                equipment: equipmentItem || null,
+                categoryId: categoryId ? String(categoryId) : '',
+                startDate: dueDate,
+                endDate: dueDate,
+                dueDate,
+              });
+            }
+          } else if (s.status_realisasi === 'Menunggu Verifikasi') {
+            const actionDate = s.tanggal_realisasi || s.tanggal_jatuh_tempo;
+            const dateStr = actionDate ? String(actionDate).slice(0, 10) : '';
+            if (dateStr && !Number.isNaN(new Date(`${dateStr}T00:00:00`).getTime())) {
+              pemeriksaanEvents.push({
+                ...s,
+                id: `pemeriksaan-${s.id}-pending`,
+                kind: 'pemeriksaan',
+                eventLabel: `${baseLabel} (Menunggu Verifikasi)`,
+                equipment: equipmentItem || null,
+                categoryId: categoryId ? String(categoryId) : '',
+                startDate: dateStr,
+                endDate: dateStr,
+                dueDate: dateStr,
+              });
+            }
+          } else if (s.status_realisasi === 'Disetujui') {
+            const doneDateRaw = s.tanggal_realisasi || s.tanggal_terakhir || s.updated_at;
+            const doneDate = doneDateRaw ? String(doneDateRaw).slice(0, 10) : '';
+            if (doneDate && !Number.isNaN(new Date(`${doneDate}T00:00:00`).getTime())) {
+              pemeriksaanEvents.push({
+                ...s,
+                id: `pemeriksaan-${s.id}-approved`,
+                kind: 'pemeriksaan',
+                eventLabel: `${baseLabel} (Disetujui)`,
+                equipment: equipmentItem || null,
+                categoryId: categoryId ? String(categoryId) : '',
+                startDate: doneDate,
+                endDate: doneDate,
+                dueDate: doneDate,
+                isApproved: true,
+              });
+            }
+
+            const nextDueRaw = s.tanggal_jatuh_tempo;
+            const nextDue = nextDueRaw ? String(nextDueRaw).slice(0, 10) : '';
+            if (nextDue && nextDue !== doneDate && !Number.isNaN(new Date(`${nextDue}T00:00:00`).getTime())) {
+              pemeriksaanEvents.push({
+                ...s,
+                id: `pemeriksaan-${s.id}-next`,
+                kind: 'pemeriksaan',
+                eventLabel: `Jadwal ${baseLabel}`,
+                equipment: equipmentItem || null,
+                categoryId: categoryId ? String(categoryId) : '',
+                startDate: nextDue,
+                endDate: nextDue,
+                dueDate: nextDue,
+                status_realisasi: 'Terjadwal',
+              });
+            }
+          }
+        });
+      }
+
+      const activeLoanStatuses = new Set([
+        'MENUNGGU_MANAGER_PEMINJAM',
+        'MENUNGGU_PENGELOLA',
+        'MENUNGGU_MANAGER_LAB',
+        'DISETUJUI',
+        'SIAP_DISERAHKAN',
+        'SEDANG_DIPINJAM',
+      ]);
+      const loanSchedules = loanResponse.data
+        .filter((loan) => activeLoanStatuses.has(String(loan.status || '').toUpperCase()))
+        .map((loan) => {
+          const equipment = equipmentById.get(String(loan.peralatan_id ?? loan.peralatan?.id))
+            || loan.peralatan;
+          const categoryId = getEquipmentCategoryId(equipment)
+            ?? Number(equipment?.kategori_peralatan?.id ?? equipment?.kategori?.id);
+          const startDate = loan.rencana_tanggal_keluar
+            ? String(loan.rencana_tanggal_keluar).slice(0, 10)
+            : '';
+          const endDate = loan.rencana_tanggal_kembali
+            ? String(loan.rencana_tanggal_kembali).slice(0, 10)
+            : '';
+          return {
+            ...loan,
+            id: `loan-${loan.id}`,
+            kind: 'loan',
+            eventLabel: 'Peminjaman',
+            equipment,
+            categoryId: Number.isInteger(categoryId) && categoryId > 0 ? String(categoryId) : '',
+            startDate,
+            endDate,
+            dueDate: endDate,
+          };
+        })
+        .filter((schedule) =>
+          schedule.startDate &&
+          schedule.endDate &&
+          schedule.startDate <= schedule.endDate &&
+          !Number.isNaN(new Date(`${schedule.startDate}T00:00:00`).getTime()) &&
+          !Number.isNaN(new Date(`${schedule.endDate}T00:00:00`).getTime())
+        );
+
+      const schedules = [...periodicSchedules, ...pemeriksaanEvents, ...loanSchedules]
+        .sort((first, second) => first.startDate.localeCompare(second.startDate));
+      setItems(schedules);
+      if (!silent) setSelectedCategoryId('all');
+      setLoadError('');
+    } catch (err) {
+      if (!silent) {
         console.error('Gagal memuat kalender jadwal dashboard:', err);
         setLoadError(err.message || 'Gagal memuat jadwal pemeriksaan.');
-      } finally {
-        setLoading(false);
       }
+    } finally {
+      if (!silent) setLoading(false);
     }
+  }
+
+  useEffect(() => {
     load();
   }, []);
+
+  useLiveRefresh(() => load({ silent: true }), { interval: 15000 });
 
   const filteredItems = selectedCategoryId === 'all'
     ? items
@@ -377,6 +374,11 @@ function ScheduleDateCards({ onNavigate }) {
     setSelectedDate(key);
     if (date.getMonth() !== visibleMonth.getMonth() || date.getFullYear() !== visibleMonth.getFullYear()) {
       setVisibleMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+    }
+    if ((schedulesByDate.get(key) || []).length > 0) {
+      window.requestAnimationFrame(() => {
+        agendaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     }
   }
 
@@ -488,7 +490,14 @@ function ScheduleDateCards({ onNavigate }) {
                   <span className="dashboard-calendar-day-number">{date.getDate()}</span>
                   {daySchedules.length > 0 && (
                     <span className="dashboard-calendar-event-count">
-                      <span className="dashboard-calendar-event-dot" />
+                      <span className="dashboard-calendar-event-dots" aria-hidden="true">
+                        {daySchedules.slice(0, 4).map((schedule) => (
+                          <span
+                            className={`dashboard-calendar-event-dot dashboard-equipment-category-${schedule.categoryId || 'default'}`}
+                            key={schedule.id}
+                          />
+                        ))}
+                      </span>
                       {daySchedules.length} jadwal
                     </span>
                   )}
@@ -497,7 +506,7 @@ function ScheduleDateCards({ onNavigate }) {
             })}
           </div>
 
-          <div className="dashboard-calendar-agenda">
+          <div className="dashboard-calendar-agenda" ref={agendaRef}>
             <div className="dashboard-calendar-agenda-heading">
               <h3>{selectedDateLabel}</h3>
               <span>{selectedSchedules.length} jadwal</span>
@@ -509,9 +518,10 @@ function ScheduleDateCards({ onNavigate }) {
                   const isPeriodicCycle = ['calibration-cycle', 'verification-cycle'].includes(schedule.kind);
                   const isPemeriksaan = schedule.kind === 'pemeriksaan';
                   const isApprovedItem = schedule.isApproved || schedule.status === 'selesai' || schedule.status_realisasi === 'Disetujui';
+                  const equipmentCategoryClass = `dashboard-equipment-category-${schedule.categoryId || 'default'}`;
                   const agendaContent = (
                     <>
-                      <div className={`dashboard-calendar-agenda-marker ${isApprovedItem ? 'badge-aktif' : getDueDateBadgeClass(dueDate)}`} />
+                      <div className={`dashboard-calendar-agenda-marker ${equipmentCategoryClass}`} />
                       <div className="dashboard-calendar-agenda-info">
                         <strong>{schedule.equipment?.nama_peralatan || `Peralatan #${schedule.peralatan_id}`}</strong>
                         <span>
@@ -532,19 +542,19 @@ function ScheduleDateCards({ onNavigate }) {
                         {isApprovedItem
                           ? 'Disetujui'
                           : schedule.kind === 'loan'
-                          ? selectedDate === schedule.startDate
-                            ? 'Mulai'
-                            : selectedDate === schedule.endDate
-                              ? 'Pengembalian'
-                              : 'Berlangsung'
-                          : formatDueDate(dueDate)}
+                            ? selectedDate === schedule.startDate
+                              ? 'Mulai'
+                              : selectedDate === schedule.endDate
+                                ? 'Pengembalian'
+                                : 'Berlangsung'
+                            : formatDueDate(dueDate)}
                       </span>
                     </>
                   );
                   return isPeriodicCycle ? (
                     <button
                       type="button"
-                      className="dashboard-calendar-agenda-row is-actionable"
+                      className={`dashboard-calendar-agenda-row ${equipmentCategoryClass} is-actionable`}
                       key={schedule.id}
                       onClick={() => openPeriodicCycle(schedule)}
                       aria-label={`Buka catat hasil ${schedule.eventLabel} untuk ${schedule.equipment?.nama_peralatan || 'peralatan'}`}
@@ -554,7 +564,7 @@ function ScheduleDateCards({ onNavigate }) {
                   ) : isPemeriksaan ? (
                     <button
                       type="button"
-                      className="dashboard-calendar-agenda-row is-actionable"
+                      className={`dashboard-calendar-agenda-row ${equipmentCategoryClass} is-actionable`}
                       key={schedule.id}
                       onClick={() => openPemeriksaanPage(schedule)}
                       aria-label={`Buka halaman ${schedule.eventLabel} untuk ${schedule.equipment?.nama_peralatan || 'peralatan'}`}
@@ -562,7 +572,7 @@ function ScheduleDateCards({ onNavigate }) {
                       {agendaContent}
                     </button>
                   ) : (
-                    <div className="dashboard-calendar-agenda-row" key={schedule.id}>
+                    <div className={`dashboard-calendar-agenda-row ${equipmentCategoryClass}`} key={schedule.id}>
                       {agendaContent}
                     </div>
                   );
@@ -782,8 +792,8 @@ function AdminDashboard({ onNavigate }) {
   const [loans, setLoans] = useState(DEFAULT_LOAN_DATA);
   const [loading, setLoading] = useState(true);
 
-  async function load() {
-    setLoading(true);
+  async function load({ silent = false } = {}) {
+    if (!silent) setLoading(true);
     try {
       const [u, l, r, p, k, loanData] = await Promise.allSettled([
         usersApi.getAll(),
@@ -817,13 +827,15 @@ function AdminDashboard({ onNavigate }) {
         processItems: pList,
       });
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
   useEffect(() => {
     load();
   }, []);
+
+  useLiveRefresh(() => load({ silent: true }), { interval: 10000 });
 
   return (
     <>
@@ -1006,23 +1018,27 @@ function ManagerDashboard({ onNavigate, user }) {
   const [loans, setLoans] = useState(DEFAULT_LOAN_DATA);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const [n, p, loanData] = await Promise.allSettled([
-          notificationApi.getByUserId(user?.user_id),
-          peralatanApi.getAll(),
-          fetchDashboardLoans(),
-        ]);
-        if (n.status === 'fulfilled') setNotifications(n.value.data || []);
-        if (p.status === 'fulfilled') setPeralatan(p.value.data || []);
-        if (loanData.status === 'fulfilled' && loanData.value) setLoans(loanData.value);
-      } finally {
-        setLoading(false);
-      }
+  async function load({ silent = false } = {}) {
+    if (!silent) setLoading(true);
+    try {
+      const [n, p, loanData] = await Promise.allSettled([
+        notificationApi.getByUserId(user?.user_id),
+        peralatanApi.getAll(),
+        fetchDashboardLoans(),
+      ]);
+      if (n.status === 'fulfilled') setNotifications(n.value.data || []);
+      if (p.status === 'fulfilled') setPeralatan(p.value.data || []);
+      if (loanData.status === 'fulfilled' && loanData.value) setLoans(loanData.value);
+    } finally {
+      if (!silent) setLoading(false);
     }
+  }
+
+  useEffect(() => {
     load();
   }, [user?.user_id]);
+
+  useLiveRefresh(() => load({ silent: true }), { interval: 10000 });
 
   const unread = notifications.filter((n) => !n.is_read);
   const aktif = peralatan.filter((p) => p.status_alat === 'Aktif').length;
@@ -1114,36 +1130,42 @@ function StaffDashboard({ onNavigate, user }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  useEffect(() => {
-    async function load() {
-      try {
-        fetchDashboardLoans().then(setLoans);
-        const equipmentResponse = await peralatanApi.getAll();
-        if (!Array.isArray(equipmentResponse?.data)) {
-          throw new Error('Format respons daftar peralatan tidak valid.');
-        }
+  async function load({ silent = false } = {}) {
+    if (!silent) setLoading(true);
+    try {
+      fetchDashboardLoans().then(setLoans);
+      const equipmentResponse = await peralatanApi.getAll();
+      if (!Array.isArray(equipmentResponse?.data)) {
+        throw new Error('Format respons daftar peralatan tidak valid.');
+      }
 
-        const scheduledItems = equipmentResponse.data;
-        scheduledItems.sort((a, b) => {
-          const dueA = getCalibrationDueDate(a);
-          const dueB = getCalibrationDueDate(b);
-          if (!dueA && !dueB) return String(a.nama_peralatan || '').localeCompare(String(b.nama_peralatan || ''));
-          if (!dueA) return 1;
-          if (!dueB) return -1;
-          return dueA.getTime() - dueB.getTime();
-        });
+      const scheduledItems = equipmentResponse.data;
+      scheduledItems.sort((a, b) => {
+        const dueA = getCalibrationDueDate(a);
+        const dueB = getCalibrationDueDate(b);
+        if (!dueA && !dueB) return String(a.nama_peralatan || '').localeCompare(String(b.nama_peralatan || ''));
+        if (!dueA) return 1;
+        if (!dueB) return -1;
+        return dueA.getTime() - dueB.getTime();
+      });
 
-        setPeralatan(scheduledItems);
-        setLoadError('');
-      } catch (err) {
+      setPeralatan(scheduledItems);
+      setLoadError('');
+    } catch (err) {
+      if (!silent) {
         setLoadError(err.message || 'Gagal memuat daftar peralatan dan jadwal.');
         setPeralatan([]);
-      } finally {
-        setLoading(false);
       }
+    } finally {
+      if (!silent) setLoading(false);
     }
+  }
+
+  useEffect(() => {
     load();
   }, []);
+
+  useLiveRefresh(() => load({ silent: true }), { interval: 10000 });
 
   return (
     <>

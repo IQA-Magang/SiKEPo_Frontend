@@ -51,16 +51,26 @@ export function useLiveRefresh(callback, { topics = [], interval = 10000, enable
     if (!enabled) return undefined;
     const topicList = topicKey ? topicKey.split('|') : [];
     let lastRun = Date.now();
+    let pendingDirty = false;
+    let inFlight = false;
 
-    const run = () => {
+    const run = async () => {
       if (document.visibilityState !== 'visible') return;
+      if (inFlight) return;
+      inFlight = true;
+      pendingDirty = false;
       lastRun = Date.now();
-      callbackRef.current?.();
+      try {
+        await callbackRef.current?.();
+      } finally {
+        inFlight = false;
+      }
     };
 
-    // Hindari muat ulang beruntun (misalnya focus dan visibilitychange bersamaan)
+    // Hindari muat ulang beruntun (misalnya focus dan visibilitychange bersamaan),
+    // namun tetap muat ulang segera bila ada perubahan dari tab lain saat tab tersembunyi.
     const runIfIdle = () => {
-      if (Date.now() - lastRun > 1500) run();
+      if (pendingDirty || Date.now() - lastRun > 1500) run();
     };
 
     const timer = setInterval(run, interval);
@@ -70,7 +80,13 @@ export function useLiveRefresh(callback, { topics = [], interval = 10000, enable
     const onMessage = (event) => {
       const msg = event?.data;
       if (!msg || msg.type !== 'data-changed') return;
-      if (topicList.length === 0 || topicList.includes(msg.topic)) run();
+      if (topicList.length === 0 || topicList.includes(msg.topic)) {
+        if (document.visibilityState === 'visible') {
+          run();
+        } else {
+          pendingDirty = true;
+        }
+      }
     };
 
     document.addEventListener('visibilitychange', onVisibility);
