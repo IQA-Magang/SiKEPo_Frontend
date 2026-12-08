@@ -1013,10 +1013,10 @@ export default function EquipmentDetail({
       const qrImg = await loadCanvasImage(sourceUrl);
       const logoImg = await loadCanvasImage(tthQrLogo).catch(() => null);
 
-      const qrSize = Math.max(qrImg.naturalWidth || qrImg.width || 256, 320);
+      const qrSize = Math.max(qrImg.naturalWidth || qrImg.width || 256, 400);
       const padding = 16;
-      const footerHeight = 42;
-      const footerGap = -32;
+      const footerHeight = 64;
+      const footerGap = 8;
       const canvasWidth = qrSize + padding * 2;
       const canvasHeight = padding + qrSize + footerGap + footerHeight;
       const outputWidth = physicalSizeCm
@@ -1053,13 +1053,13 @@ export default function EquipmentDetail({
           const naturalW = logoImg.naturalWidth || logoImg.width || 1024;
           const naturalH = logoImg.naturalHeight || logoImg.height || 607;
           const logoRatio = naturalW / naturalH;
-          logoWidth = Math.min(contentWidth, contentHeight * 0.3 * logoRatio);
+          logoWidth = Math.min(contentWidth, contentHeight * 0.42 * logoRatio);
           logoHeight = logoWidth / logoRatio;
         }
 
         let fontSize = 0;
         if (label) {
-          fontSize = Math.round(contentHeight * 0.12);
+          fontSize = Math.round(contentHeight * 0.18);
           ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
           while (fontSize > 12 && ctx.measureText(label).width > contentWidth) {
             fontSize -= 1;
@@ -1117,7 +1117,7 @@ export default function EquipmentDetail({
             logoW -
             (separatorGap > 0 ? separatorGap * 2 + 1 : 0),
         );
-        let fontSize = 34;
+        let fontSize = 46;
         let labelWidth = 0;
         if (label) {
           ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
@@ -1145,8 +1145,8 @@ export default function EquipmentDetail({
           ctx.strokeStyle = "#cbd5e1";
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(cursorX + 0.5, footerCenterY - 12);
-          ctx.lineTo(cursorX + 0.5, footerCenterY + 12);
+          ctx.moveTo(cursorX + 0.5, footerCenterY - 18);
+          ctx.lineTo(cursorX + 0.5, footerCenterY + 18);
           ctx.stroke();
           cursorX += 1 + separatorGap;
         }
@@ -2207,13 +2207,13 @@ export default function EquipmentDetail({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDownloadQR(3.5, 2.5)}
+                    onClick={() => handleDownloadQR(3.5, 2)}
                     disabled={!qrSrc}
                     className="btn btn-secondary btn-sm"
-                    id="btn-unduh-qr-35x25cm"
+                    id="btn-unduh-qr-35x20cm"
                     style={{ cursor: "pointer" }}
                   >
-                    <Download size={14} /> Unduh QR 3,5 × 2,5 cm
+                    <Download size={14} /> Unduh QR 3,5 × 2 cm
                   </button>
                 </div>
               ) : (
