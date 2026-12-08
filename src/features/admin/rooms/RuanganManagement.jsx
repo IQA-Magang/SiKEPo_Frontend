@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { DoorOpen, Plus } from 'lucide-react';
 import { ruanganApi, labsApi, usersApi } from '../../../shared/services/api.js';
+import { useLiveRefresh } from '../../../shared/lib/liveSync.js';
 import { ACCESS, ACTIONS, can } from '../../../shared/utils/permissions.js';
 import { useToast } from '../../../app/providers/ToastContext.jsx';
 import { useConfirm } from '../../../app/providers/ConfirmContext.jsx';
@@ -51,9 +52,16 @@ export default function RuanganManagement() {
     loadData();
   }, []);
 
-  async function loadData() {
-    setLoading(true);
-    setError('');
+  useLiveRefresh(() => loadData({ silent: true }), {
+    topics: ['ruangan', 'labs', 'users'],
+    interval: 10000,
+  });
+
+  async function loadData({ silent = false } = {}) {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const [ruanganRes, labsRes, usersRes] = await Promise.allSettled([
         ruanganApi.getAll(),
@@ -63,7 +71,8 @@ export default function RuanganManagement() {
 
       if (ruanganRes.status === 'fulfilled') {
         setRuanganList(ruanganRes.value.data || []);
-      } else {
+        if (silent) setError('');
+      } else if (!silent) {
         setError(ruanganRes.reason?.message || 'Gagal memuat ruangan');
       }
 
@@ -75,9 +84,9 @@ export default function RuanganManagement() {
         setUsers(usersRes.value.data || []);
       }
     } catch (err) {
-      setError(err.message);
+      if (!silent) setError(err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 

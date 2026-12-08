@@ -33,6 +33,7 @@ import {
   ruanganApi,
 } from "../../shared/services/api.js";
 import { getUserRole, isStaffPengelola } from "../../shared/utils/permissions.js";
+import { useLiveRefresh } from "../../shared/lib/liveSync.js";
 import ScheduleFormModal from "./components/ScheduleFormModal.jsx";
 import ScheduleRealizationModal from "./components/ScheduleRealizationModal.jsx";
 import {
@@ -131,9 +132,11 @@ export default function PengecekanAntaraPemeliharaan({ initialType = "" }) {
   // Detail modal state (History)
   const [detailTarget, setDetailTarget] = useState(null);
 
-  async function loadData() {
-    setLoading(true);
-    setLoadError("");
+  async function loadData({ silent = false } = {}) {
+    if (!silent) {
+      setLoading(true);
+      setLoadError("");
+    }
     const isManager = userRole === "manager";
     try {
       const [scheduleResult, equipmentResult, roomResult] = await Promise.allSettled([
@@ -143,15 +146,19 @@ export default function PengecekanAntaraPemeliharaan({ initialType = "" }) {
       ]);
 
       if (equipmentResult.status === "rejected") {
-        const msg = equipmentResult.reason?.message || "Gagal memuat data peralatan.";
-        setLoadError(msg);
-        if (!isManager || !equipmentResult.reason?.isNetworkError) error(msg);
+        if (!silent) {
+          const msg = equipmentResult.reason?.message || "Gagal memuat data peralatan.";
+          setLoadError(msg);
+          if (!isManager || !equipmentResult.reason?.isNetworkError) error(msg);
+        }
         return;
       }
       if (roomResult.status === "rejected") {
-        const msg = roomResult.reason?.message || "Gagal memuat data ruangan.";
-        setLoadError(msg);
-        if (!isManager || !roomResult.reason?.isNetworkError) error(msg);
+        if (!silent) {
+          const msg = roomResult.reason?.message || "Gagal memuat data ruangan.";
+          setLoadError(msg);
+          if (!isManager || !roomResult.reason?.isNetworkError) error(msg);
+        }
         return;
       }
 
@@ -167,21 +174,26 @@ export default function PengecekanAntaraPemeliharaan({ initialType = "" }) {
 
       const scheduleData = scheduleResult.status === "fulfilled" ? scheduleResult.value : [];
       if (scheduleResult.status === "rejected" && !isManager) {
-        const msg = scheduleResult.reason?.message || "Gagal memuat jadwal.";
-        setLoadError(msg);
-        error(msg);
+        if (!silent) {
+          const msg = scheduleResult.reason?.message || "Gagal memuat jadwal.";
+          setLoadError(msg);
+          error(msg);
+        }
         return;
       }
 
       setSchedules(Array.isArray(scheduleData) ? scheduleData : []);
       setEquipment(equipmentResponse.data);
       setRooms(roomResponse.data);
+      if (silent) setLoadError("");
     } catch (err) {
-      const msg = err.message || "Gagal memuat data penjadwalan.";
-      setLoadError(msg);
-      if (!isManager || !err.isNetworkError) error(msg);
+      if (!silent) {
+        const msg = err.message || "Gagal memuat data penjadwalan.";
+        setLoadError(msg);
+        if (!isManager || !err.isNetworkError) error(msg);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
@@ -189,6 +201,11 @@ export default function PengecekanAntaraPemeliharaan({ initialType = "" }) {
     loadData();
     setActiveView("planned");
   }, [initialType]);
+
+  useLiveRefresh(() => loadData({ silent: true }), {
+    topics: ["pengecekan-antara", "pemeliharaan", "peralatan", "ruangan"],
+    interval: 10000,
+  });
 
   const equipmentById = useMemo(() => {
     const roomsById = new Map(rooms.map((room) => [String(room.id), room]));

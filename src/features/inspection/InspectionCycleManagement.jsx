@@ -34,6 +34,7 @@ import {
   verifikasiFungsiApi,
 } from "../../shared/services/api.js";
 import { getUserRole, isStaffPengelola } from "../../shared/utils/permissions.js";
+import { useLiveRefresh } from "../../shared/lib/liveSync.js";
 
 const CYCLE_CONFIG = {
   kalibrasi: {
@@ -167,9 +168,11 @@ export default function InspectionCycleManagement({ type }) {
   const user = useMemo(() => getCurrentUser(), []);
   const canManage = getUserRole(user) === "admin" || getUserRole(user) === "manager" || isStaffPengelola(user);
 
-  async function loadData() {
-    setLoading(true);
-    setLoadError("");
+  async function loadData({ silent = false } = {}) {
+    if (!silent) {
+      setLoading(true);
+      setLoadError("");
+    }
     try {
       const equipmentResponse = await peralatanApi.getAll();
       if (!Array.isArray(equipmentResponse?.data)) {
@@ -189,10 +192,13 @@ export default function InspectionCycleManagement({ type }) {
       }));
       setEquipment(equipmentList);
       setCycles(records.flat());
+      if (silent) setLoadError("");
     } catch (loadErr) {
-      setLoadError(loadErr.message || `Gagal memuat data ${config.title.toLowerCase()}.`);
+      if (!silent) {
+        setLoadError(loadErr.message || `Gagal memuat data ${config.title.toLowerCase()}.`);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
@@ -200,6 +206,11 @@ export default function InspectionCycleManagement({ type }) {
     loadData();
     setActiveView("planned");
   }, [type]);
+
+  useLiveRefresh(() => loadData({ silent: true }), {
+    topics: ["kalibrasi", "verifikasi-fungsi", "peralatan", "verifikasi"],
+    interval: 10000,
+  });
 
   const activeCycles = cycles
     .filter((cycle) => ["direncanakan", "dalam_proses"].includes(cycle.status))

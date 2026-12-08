@@ -26,6 +26,7 @@ import PaginatedDataTable from "../../shared/components/ui/PaginatedDataTable.js
 import TableFilters from "../../shared/components/ui/TableFilters.jsx";
 import WorkflowGuide from "../../shared/components/ui/WorkflowGuide.jsx";
 import { useToast } from "../../app/providers/ToastContext.jsx";
+import { useLiveRefresh } from "../../shared/lib/liveSync.js";
 
 // ------------------------------------------------------------------
 // Daftar Peralatan
@@ -102,17 +103,35 @@ export default function EquipmentList({
     setLifecycleView(initialLifecycle);
   }, [initialLifecycle]);
 
-  async function loadData() {
-    setLoading(true);
+  useLiveRefresh(() => loadData({ silent: true }), {
+    topics: [
+      "peralatan",
+      "peminjaman",
+      "verifikasi",
+      "kalibrasi",
+      "verifikasi-fungsi",
+      "pengecekan-antara",
+      "pemeliharaan",
+      "peninjauan",
+      "ruangan",
+      "labs",
+      "kategori-peralatan",
+      "kelompok-asset",
+    ],
+    interval: 10000,
+  });
+
+  async function loadData({ silent = false } = {}) {
+    if (!silent) setLoading(true);
     try {
       const [res, roomsRes, labsRes, jadwalRes] = await Promise.all([
         peralatanApi.getAll(),
         ruanganApi.getAll().catch((err) => {
-          console.error("Gagal memuat lokasi peralatan:", err);
+          if (!silent) console.error("Gagal memuat lokasi peralatan:", err);
           return { data: [] };
         }),
         labsApi.getAll().catch((err) => {
-          console.error("Gagal memuat laboratorium:", err);
+          if (!silent) console.error("Gagal memuat laboratorium:", err);
           return { data: [] };
         }),
         peminjamanApi.getAllJadwal().catch(() => ({ data: [] })),
@@ -122,9 +141,9 @@ export default function EquipmentList({
       setLabs(labsRes.data || []);
       setJadwal(jadwalRes.data || []);
     } catch (err) {
-      console.error("Gagal memuat peralatan:", err);
+      if (!silent) console.error("Gagal memuat peralatan:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 

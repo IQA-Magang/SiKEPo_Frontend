@@ -8,6 +8,7 @@ import {
   verifikasiFungsiApi,
   verifikasiApi,
 } from "../../../shared/services/api.js";
+import { useLiveRefresh } from "../../../shared/lib/liveSync.js";
 import {
   ACTIVITY_REQUIREMENTS,
   CHECKS,
@@ -99,8 +100,8 @@ export default function useVerificationManagement({
   const [equipmentInfo, setEquipmentInfo] = useState(null);
   const [loadingEquipment, setLoadingEquipment] = useState(Boolean(equipmentId));
 
-  const loadList = useCallback(async () => {
-    setBusy(true);
+  const loadList = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setBusy(true);
     try {
       if (isLabScopedUser && currentUserLabId == null) {
         throw new Error("Akun pengguna belum terhubung dengan lab.");
@@ -246,15 +247,29 @@ export default function useVerificationManagement({
         );
       }
     } catch (err) {
-      onError(err.message || "Gagal memuat data verifikasi.");
+      if (!silent) onError(err.message || "Gagal memuat data verifikasi.");
     } finally {
-      setBusy(false);
+      if (!silent) setBusy(false);
     }
   }, [currentUserLabId, isLabScopedUser, onError, setBusy]);
 
   useEffect(() => {
     if (!equipmentId) loadList();
   }, [equipmentId, loadList]);
+
+  useLiveRefresh(() => loadList({ silent: true }), {
+    topics: [
+      "verifikasi",
+      "peralatan",
+      "peminjaman",
+      "kalibrasi",
+      "verifikasi-fungsi",
+      "peninjauan",
+      "ruangan",
+    ],
+    interval: 10000,
+    enabled: !equipmentId,
+  });
 
   useEffect(() => {
     if (!equipmentId) {

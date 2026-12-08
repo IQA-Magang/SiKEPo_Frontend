@@ -50,7 +50,7 @@ export default function NotificationBell({ onNavigate }) {
 
   // Muat ulang otomatis: tiap 10 detik selama tab terlihat, saat tab aktif kembali,
   // dan seketika saat tab lain melakukan perubahan data (lintas role di browser yang sama)
-  useLiveRefresh(loadNotifications, { interval: 10000, enabled: Boolean(userId) });
+  useLiveRefresh(() => loadNotifications({ silent: true }), { interval: 10000, enabled: Boolean(userId) });
 
   // Handle click outside to close dropdown
   useEffect(() => {
@@ -63,17 +63,22 @@ export default function NotificationBell({ onNavigate }) {
     return () => document.removeEventListener('mousedown', handler);
   }, [open]);
 
-  async function loadNotifications() {
+  async function loadNotifications({ silent = false } = {}) {
     if (!userId) return;
-    setLoading(true);
-    setLoadError('');
+    if (!silent) {
+      setLoading(true);
+      setLoadError('');
+    }
     try {
       const res = await notificationApi.getByUserId(userId);
       setNotifications(res.data || []);
+      if (silent) setLoadError('');
     } catch (err) {
-      setLoadError(err.message || 'Gagal memuat notifikasi. Silakan coba lagi.');
+      if (!silent) {
+        setLoadError(err.message || 'Gagal memuat notifikasi. Silakan coba lagi.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 

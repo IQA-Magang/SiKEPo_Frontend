@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Users, Plus, RefreshCw } from 'lucide-react';
 import { labsApi, usersApi } from '../../../shared/services/api.js';
+import { useLiveRefresh } from '../../../shared/lib/liveSync.js';
 import { ACCESS, ACTIONS, can, getUserRole } from '../../../shared/utils/permissions.js';
 import { useToast } from '../../../app/providers/ToastContext.jsx';
 import { useConfirm } from '../../../app/providers/ConfirmContext.jsx';
@@ -53,9 +54,16 @@ export default function UserManagement({ viewOnly = false }) {
 
   useEffect(() => { loadData(); }, []);
 
-  async function loadData() {
-    setLoading(true);
-    setError('');
+  useLiveRefresh(() => loadData({ silent: true }), {
+    topics: ['users', 'labs'],
+    interval: 10000,
+  });
+
+  async function loadData({ silent = false } = {}) {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const [res, labsRes] = await Promise.all([
         usersApi.getAll(),
@@ -63,10 +71,11 @@ export default function UserManagement({ viewOnly = false }) {
       ]);
       setUsers(res.data || []);
       setLabs(labsRes.data || []);
+      if (silent) setError('');
     } catch (err) {
-      setError(err.message);
+      if (!silent) setError(err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 

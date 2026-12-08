@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Building2 } from 'lucide-react';
 import { labsApi, usersApi } from '../../../shared/services/api.js';
+import { useLiveRefresh } from '../../../shared/lib/liveSync.js';
 import { ACCESS, ACTIONS, can } from '../../../shared/utils/permissions.js';
 import { useToast } from '../../../app/providers/ToastContext.jsx';
 import { useConfirm } from '../../../app/providers/ConfirmContext.jsx';
@@ -49,9 +50,16 @@ export default function LabsManagement() {
     loadData();
   }, []);
 
-  async function loadData() {
-    setLoading(true);
-    setError('');
+  useLiveRefresh(() => loadData({ silent: true }), {
+    topics: ['labs', 'users'],
+    interval: 10000,
+  });
+
+  async function loadData({ silent = false } = {}) {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const [labsRes, usersRes] = await Promise.allSettled([
         labsApi.getAll(),
@@ -60,7 +68,8 @@ export default function LabsManagement() {
 
       if (labsRes.status === 'fulfilled') {
         setLabs(labsRes.value.data || []);
-      } else {
+        if (silent) setError('');
+      } else if (!silent) {
         setError(labsRes.reason?.message || 'Gagal memuat data laboratorium');
       }
 
@@ -70,9 +79,9 @@ export default function LabsManagement() {
         setManagers(managerUsers.length > 0 ? managerUsers : allUsers);
       }
     } catch (err) {
-      setError(err.message);
+      if (!silent) setError(err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 

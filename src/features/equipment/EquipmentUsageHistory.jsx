@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Activity, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
 import { penggunaanApi } from '../../shared/services/api.js';
+import { useLiveRefresh } from '../../shared/lib/liveSync.js';
 import './equipment-usage.css';
 
 const PAGE_SIZE = 10;
@@ -24,41 +25,50 @@ export default function EquipmentUsageHistory({ equipmentId, refreshKey = 0 }) {
   const [frequencyError, setFrequencyError] = useState('');
   const [page, setPage] = useState(1);
 
-  useEffect(() => {
-    let active = true;
-    setHistoryLoading(true);
-    setFrequencyLoading(true);
-    setHistoryError('');
-    setFrequencyError('');
+  async function loadUsage({ silent = false } = {}) {
+    if (!silent) {
+      setHistoryLoading(true);
+      setFrequencyLoading(true);
+      setHistoryError('');
+      setFrequencyError('');
+    }
 
-    Promise.allSettled([
+    const [historyResult, frequencyResult] = await Promise.allSettled([
       penggunaanApi.getHistory(equipmentId, { page, limit: PAGE_SIZE }),
       penggunaanApi.getFrequency(equipmentId),
-    ]).then(([historyResult, frequencyResult]) => {
-      if (!active) return;
+    ]);
 
-      if (historyResult.status === 'fulfilled') {
-        setHistory(historyResult.value?.data || null);
-      } else {
-        setHistory(null);
-        setHistoryError(historyResult.reason?.message || 'Gagal memuat riwayat penggunaan.');
-      }
+    if (historyResult.status === 'fulfilled') {
+      setHistory(historyResult.value?.data || null);
+      if (silent) setHistoryError('');
+    } else if (!silent) {
+      setHistory(null);
+      setHistoryError(historyResult.reason?.message || 'Gagal memuat riwayat penggunaan.');
+    }
 
-      if (frequencyResult.status === 'fulfilled') {
-        setFrequency(frequencyResult.value?.data || null);
-      } else {
-        setFrequency(null);
-        setFrequencyError(frequencyResult.reason?.message || 'Gagal memuat frekuensi penggunaan.');
-      }
+    if (frequencyResult.status === 'fulfilled') {
+      setFrequency(frequencyResult.value?.data || null);
+      if (silent) setFrequencyError('');
+    } else if (!silent) {
+      setFrequency(null);
+      setFrequencyError(frequencyResult.reason?.message || 'Gagal memuat frekuensi penggunaan.');
+    }
 
+    if (!silent) {
       setHistoryLoading(false);
       setFrequencyLoading(false);
-    });
+    }
+  }
 
-    return () => {
-      active = false;
-    };
+  useEffect(() => {
+    loadUsage();
   }, [equipmentId, page, refreshKey]);
+
+  useLiveRefresh(() => loadUsage({ silent: true }), {
+    topics: ['peralatan'],
+    interval: 10000,
+    enabled: Boolean(equipmentId),
+  });
 
   const totalPages = Math.max(1, Math.ceil((history?.total || 0) / PAGE_SIZE));
   const highestMonthlyCount = Math.max(1, ...(frequency?.per_bulan || []).map((item) => item.jumlah));

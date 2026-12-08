@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FolderKanban, Plus } from 'lucide-react';
 import { kelompokAssetApi, labsApi, usersApi } from '../../../shared/services/api.js';
+import { useLiveRefresh } from '../../../shared/lib/liveSync.js';
 import { ACCESS, ACTIONS, can } from '../../../shared/utils/permissions.js';
 import { useToast } from '../../../app/providers/ToastContext.jsx';
 import { useConfirm } from '../../../app/providers/ConfirmContext.jsx';
@@ -47,9 +48,16 @@ export default function AssetGroupManagement() {
     loadData();
   }, []);
 
-  async function loadData() {
-    setLoading(true);
-    setLoadError('');
+  useLiveRefresh(() => loadData({ silent: true }), {
+    topics: ['kelompok-asset', 'labs', 'users'],
+    interval: 10000,
+  });
+
+  async function loadData({ silent = false } = {}) {
+    if (!silent) {
+      setLoading(true);
+      setLoadError('');
+    }
 
     try {
       const [groupsResult, labsResult, usersResult] = await Promise.allSettled([
@@ -60,7 +68,8 @@ export default function AssetGroupManagement() {
 
       if (groupsResult.status === 'fulfilled') {
         setAssetGroups(groupsResult.value.data || []);
-      } else {
+        if (silent) setLoadError('');
+      } else if (!silent) {
         setLoadError(groupsResult.reason?.message || 'Gagal memuat kelompok aset.');
       }
 
@@ -72,9 +81,9 @@ export default function AssetGroupManagement() {
         setUsers(usersResult.value.data || []);
       }
     } catch (err) {
-      setLoadError(err.message || 'Gagal memuat kelompok aset.');
+      if (!silent) setLoadError(err.message || 'Gagal memuat kelompok aset.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 

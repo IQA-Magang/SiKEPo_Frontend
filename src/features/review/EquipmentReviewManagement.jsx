@@ -24,6 +24,7 @@ import SignatureField from "../../shared/components/ui/SignatureField.jsx";
 import { useToast } from "../../app/providers/ToastContext.jsx";
 import { getSavedSignature, peninjauanApi } from "../../shared/services/api.js";
 import { isStaffPengelola } from "../../shared/utils/permissions.js";
+import { useLiveRefresh } from "../../shared/lib/liveSync.js";
 
 // Pemicu masuk peninjauan sesuai TLKM13/IK/014 Bab 6 (sama dengan label backend).
 export const TRIGGER_OPTIONS = [
@@ -256,23 +257,42 @@ export default function EquipmentReviewManagement({ onNavigate }) {
     );
   }
 
-  const loadReviews = useCallback(async () => {
-    setLoadingList(true);
-    setListError("");
+  const loadReviews = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoadingList(true);
+      setListError("");
+    }
     try {
       const res = await peninjauanApi.getAll();
       setReviews(Array.isArray(res?.data) ? res.data : []);
+      if (silent) setListError("");
     } catch (err) {
-      setReviews([]);
-      setListError(err.message || "Gagal memuat daftar peninjauan.");
+      if (!silent) {
+        setReviews([]);
+        setListError(err.message || "Gagal memuat daftar peninjauan.");
+      }
     } finally {
-      setLoadingList(false);
+      if (!silent) setLoadingList(false);
     }
   }, []);
 
   useEffect(() => {
     loadReviews();
   }, [loadReviews]);
+
+  useLiveRefresh(() => loadReviews({ silent: true }), {
+    topics: [
+      "peninjauan",
+      "peralatan",
+      "verifikasi",
+      "kalibrasi",
+      "verifikasi-fungsi",
+      "pengecekan-antara",
+      "pemeliharaan",
+      "peminjaman",
+    ],
+    interval: 10000,
+  });
 
   const summary = {
     belumDibuka: reviews.filter((r) => r.status_tinjauan === "BELUM_DIBUKA").length,
