@@ -129,19 +129,6 @@ export default function EquipmentCreate({ onNavigate }) {
         updated.ruangan_id = '';
         updated.kelompok_aset_id = '';
       }
-      if (name === 'kategori_id') {
-        updated.interval_bulan = [1, 2].includes(Number(value))
-          ? updated.metode_pemeriksaan === 'kalibrasi' ? '6' : '12'
-          : '';
-        updated.tgl_jatuh_tempo = '';
-      }
-      if (name === 'metode_pemeriksaan') {
-        if (value === 'kalibrasi') {
-          updated.interval_bulan = '6';
-        } else if (prev.metode_pemeriksaan === 'kalibrasi') {
-          updated.interval_bulan = '12';
-        }
-      }
       const categoryId = Number(prev.kategori_id);
       const isArtifactDueDate =
         categoryId === 3 &&

@@ -105,7 +105,6 @@ export function getEquipmentStepValidationError(form, step, photoFile, documentC
             if (!val) return message;
           }
         }
-        if (Number(form.interval_bulan) !== 6) return 'Interval kalibrasi ditetapkan 6 bulan.';
       } else {
         const verificationFields = [
           ['jenis_pemeriksaan_berkala', 'Jenis verifikasi fungsi wajib dipilih.'],
@@ -165,7 +164,7 @@ export function buildEquipmentPayload(form) {
   if (categoryId === 1) {
     detail = {
       peranti_lunak_versi: form.peranti_lunak_versi || '',
-      interval_bulan: form.metode_pemeriksaan === 'kalibrasi' ? 6 : Number(form.interval_bulan) || 0,
+      interval_bulan: Number(form.interval_bulan) || 0,
       metode_pemeriksaan: form.metode_pemeriksaan,
       buat_histori_pemeriksaan_terpisah: true,
       fungsi_sbg_alat_standar: Boolean(form.fungsi_sbg_alat_standar),
@@ -181,7 +180,7 @@ export function buildEquipmentPayload(form) {
   } else if (categoryId === 2) {
     detail = {
       peranti_lunak_versi: form.peranti_lunak_versi || '',
-      interval_bulan: form.metode_pemeriksaan === 'kalibrasi' ? 6 : Number(form.interval_bulan) || 0,
+      interval_bulan: Number(form.interval_bulan) || 0,
       metode_pemeriksaan: form.metode_pemeriksaan,
       buat_histori_pemeriksaan_terpisah: true,
     };
@@ -238,9 +237,9 @@ export function buildCalibrationPayload(form) {
     tanggal_keluar: null,
     perkiraan_kembali: null,
     status: 'direncanakan',
-    interval_bulan: 6,
+    interval_bulan: Number(form.interval_bulan),
     tgl_jatuh_tempo: toIsoDate(
-      calculateCalibrationDueDate(form.tgl_kalibrasi, 6),
+      calculateCalibrationDueDate(form.tgl_kalibrasi, form.interval_bulan),
     ),
   };
 }
