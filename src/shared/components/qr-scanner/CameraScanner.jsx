@@ -99,10 +99,10 @@ export default function CameraScanner({
       )}
 
       <p style={{ fontSize: "var(--text-xs)", color: "var(--clr-dark-500)", textAlign: "center", margin: 0 }}>
-        Arahkan kamera perangkat Anda tepat ke <strong>QR Code ID Peralatan</strong>
+        Dekatkan QR sampai memenuhi area merah dan pastikan permukaan label rata.
       </p>
       <p style={{ fontSize: "var(--text-xs)", color: "var(--clr-dark-500)", textAlign: "center", margin: 0 }}>
-        Scanner otomatis memiliki fallback untuk browser yang belum mendukung BarcodeDetector.
+        Pemindai menggunakan resolusi tinggi dan koreksi otomatis untuk QR kecil atau sedikit melengkung.
       </p>
     </div>
   );

@@ -87,7 +87,7 @@ export async function composeQrImageBlob(
     const ctx = canvas.getContext("2d");
     if (!ctx) return qrBlob;
     if (physicalSizeCm) {
-      const margin = Math.round(canvas.height * 0.04);
+      const margin = Math.round(canvas.height * 0.025);
       const qrSide = canvas.height - margin * 2;
       const gap = Math.round(canvas.height * 0.015);
       const contentLeft = margin + qrSide + gap;

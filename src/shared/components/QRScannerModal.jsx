@@ -8,6 +8,45 @@ import CameraScanner from './qr-scanner/CameraScanner.jsx';
 import ImageScanner from './qr-scanner/ImageScanner.jsx';
 import ManualIdSearch from './qr-scanner/ManualIdSearch.jsx';
 
+function decodeQrCandidates(imageData, width, height) {
+  const candidates = [
+    { data: imageData.data, width, height },
+  ];
+
+  const scaledWidth = Math.min(1600, Math.max(width * 2, 800));
+  const scaledHeight = Math.round((height * scaledWidth) / width);
+  if (scaledWidth !== width || scaledHeight !== height) {
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = width;
+    sourceCanvas.height = height;
+    const sourceContext = sourceCanvas.getContext('2d', { willReadFrequently: true });
+    const canvas = document.createElement('canvas');
+    canvas.width = scaledWidth;
+    canvas.height = scaledHeight;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (sourceContext && context) {
+      sourceContext.putImageData(imageData, 0, 0);
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(sourceCanvas, 0, 0, scaledWidth, scaledHeight);
+      candidates.push({
+        data: context.getImageData(0, 0, scaledWidth, scaledHeight).data,
+        width: scaledWidth,
+        height: scaledHeight,
+      });
+    }
+  }
+
+  for (const candidate of candidates) {
+    const code = jsQR(candidate.data, candidate.width, candidate.height, {
+      inversionAttempts: 'attemptBoth',
+    });
+    if (code?.data) return code.data;
+  }
+
+  return '';
+}
+
 export default function QRScannerModal({
   isOpen,
   onClose,
@@ -67,8 +106,8 @@ export default function QRScannerModal({
       let stream;
       try {
         const videoConstraints = cameraDeviceId
-          ? { deviceId: { exact: cameraDeviceId }, width: { ideal: 640 }, height: { ideal: 480 } }
-          : { facingMode: { ideal: cameraFacing }, width: { ideal: 640 }, height: { ideal: 480 } };
+          ? { deviceId: { exact: cameraDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { facingMode: { ideal: cameraFacing }, width: { ideal: 1280 }, height: { ideal: 720 } };
         stream = await navigator.mediaDevices.getUserMedia({
           video: videoConstraints,
           audio: false,
@@ -178,9 +217,7 @@ export default function QRScannerModal({
               const context = canvas.getContext('2d', { willReadFrequently: true });
               context.drawImage(video, 0, 0, width, height);
               const imageData = context.getImageData(0, 0, width, height);
-              rawValue = jsQR(imageData.data, width, height, {
-                inversionAttempts: 'attemptBoth',
-              })?.data || '';
+              rawValue = decodeQrCandidates(imageData, width, height);
             }
           }
           if (rawValue) {
@@ -337,23 +374,35 @@ export default function QRScannerModal({
         img.src = imageUrl;
       });
 
-      const canvas = document.createElement('canvas');
-      const width = image.naturalWidth || image.width;
-      const height = image.naturalHeight || image.height;
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext('2d', { willReadFrequently: true });
-      if (!context) throw new Error('Gambar tidak dapat diproses oleh browser.');
+      let rawValue = '';
+      if ('BarcodeDetector' in window) {
+        try {
+          const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+          const codes = await detector.detect(image);
+          rawValue = codes[0]?.rawValue || '';
+        } catch (detectorError) {
+          console.warn('BarcodeDetector gambar tidak tersedia:', detectorError);
+        }
+      }
 
-      context.drawImage(image, 0, 0, width, height);
-      const imageData = context.getImageData(0, 0, width, height);
-      const code = jsQR(imageData.data, width, height, {
-        inversionAttempts: 'attemptBoth',
-      });
-      if (!code?.data) {
+      if (!rawValue) {
+        const canvas = document.createElement('canvas');
+        const width = image.naturalWidth || image.width;
+        const height = image.naturalHeight || image.height;
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        if (!context) throw new Error('Gambar tidak dapat diproses oleh browser.');
+
+        context.drawImage(image, 0, 0, width, height);
+        const imageData = context.getImageData(0, 0, width, height);
+        rawValue = decodeQrCandidates(imageData, width, height);
+      }
+
+      if (!rawValue) {
         throw new Error('QR Code tidak ditemukan. Pastikan gambar menampilkan QR dengan jelas.');
       }
-      await handleScanPayload(code.data);
+      await handleScanPayload(rawValue);
     } catch (err) {
       setErrorMsg(err.message || 'Gambar QR gagal diproses.');
     } finally {
