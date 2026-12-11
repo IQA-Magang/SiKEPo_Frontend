@@ -299,12 +299,14 @@ export default function QRScannerModal({
   function findEquipment(input, list) {
     const cleanInput = String(input || '').trim();
     const extractedId = parseEquipmentId(cleanInput);
+    const guestAssetNumber = extractGuestAssetNumber(cleanInput);
     return list.find((item) => {
       const id = getEquipmentId(item);
       return (
         (extractedId && String(id) === String(extractedId)) ||
         String(id) === cleanInput ||
-        item.nomor_aset?.toLowerCase() === cleanInput.toLowerCase()
+        item.nomor_aset?.toLowerCase() === cleanInput.toLowerCase() ||
+        item.nomor_aset?.toLowerCase() === guestAssetNumber.toLowerCase()
       );
     });
   }
