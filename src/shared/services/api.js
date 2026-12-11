@@ -433,6 +433,11 @@ export const peralatanApi = {
     fetchWithAuth(`/api/peralatan/${encodeURIComponent(assetNumber)}`),
   create: (body) =>
     fetchWithAuth('/api/peralatan/', { method: 'POST', body: JSON.stringify(body) }),
+  updateNomorAset: (id, nomor_aset) =>
+    fetchWithAuth(`/api/peralatan/${id}/nomor-aset`, {
+      method: 'PUT',
+      body: JSON.stringify({ nomor_aset }),
+    }),
   uploadFoto: (id, file) => {
     const form = new FormData();
     form.append('foto', file);

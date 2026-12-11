@@ -42,7 +42,7 @@ import {
   isStaffPengelola,
 } from "../../shared/utils/permissions.js";
 import { exportVerificationPdf } from "../../shared/lib/verificationPdf.js";
-import tthQrLogo from "../../assets/logo/tth-logo1.png";
+import { composeQrImageBlob } from "../../shared/lib/qrCodeImage.js";
 import {
   formatLogStatusLabel,
   getLogStatusBadgeClass,
@@ -159,6 +159,10 @@ export default function EquipmentDetail({
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadingDocument, setUploadingDocument] = useState(false);
+  const [editingAssetNumber, setEditingAssetNumber] = useState(false);
+  const [assetNumberDraft, setAssetNumberDraft] = useState("");
+  const [savingAssetNumber, setSavingAssetNumber] = useState(false);
+  const [assetNumberMessage, setAssetNumberMessage] = useState("");
   const [docDragOver, setDocDragOver] = useState(false);
   const [msg, setMsg] = useState("");
   const [qrSrc, setQrSrc] = useState("");
@@ -632,6 +636,36 @@ export default function EquipmentDetail({
     }
   }
 
+  async function handleUpdateAssetNumber(e) {
+    e.preventDefault();
+    const nomorAset = assetNumberDraft.trim();
+    if (nomorAset.length > 50) {
+      setAssetNumberMessage("Gagal mengubah nomor aset: maksimal 50 karakter.");
+      return;
+    }
+    if (!/^\d+\/[A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+)*$/.test(nomorAset)) {
+      setAssetNumberMessage(
+        "Gagal mengubah nomor aset: gunakan format Angka/Lab, contoh 001/IQA.",
+      );
+      return;
+    }
+
+    setSavingAssetNumber(true);
+    setAssetNumberMessage("");
+    try {
+      await peralatanApi.updateNomorAset(equipmentId, nomorAset);
+      setPeralatan((current) =>
+        current ? { ...current, nomor_aset: nomorAset } : current,
+      );
+      setEditingAssetNumber(false);
+      setAssetNumberMessage("Nomor aset berhasil diubah.");
+    } catch (err) {
+      setAssetNumberMessage(`Gagal mengubah nomor aset: ${err.message}`);
+    } finally {
+      setSavingAssetNumber(false);
+    }
+  }
+
   async function handleUploadDocument(e) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -991,238 +1025,6 @@ export default function EquipmentDetail({
       displayedLogEntries,
       `Semua ${logTypeLabels[selectedLogType] || "Log Peralatan"}`,
     );
-  }
-
-  function loadCanvasImage(src) {
-    return new Promise((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error("Gambar tidak dapat dimuat."));
-      image.src = src;
-    });
-  }
-
-  async function addPngPhysicalSize(blob, widthCm, heightCm) {
-    const buffer = await blob.arrayBuffer();
-    const source = new Uint8Array(buffer);
-    const sourceView = new DataView(buffer);
-    const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
-    if (
-      source.length < 33 ||
-      !pngSignature.every((byte, index) => source[index] === byte) ||
-      sourceView.getUint32(8, false) !== 13 ||
-      String.fromCharCode(...source.subarray(12, 16)) !== "IHDR"
-    ) {
-      throw new Error("Format PNG QR Code tidak valid.");
-    }
-
-    const ihdrEnd = 8 + 12 + sourceView.getUint32(8, false);
-    const outputWidth = Math.round((widthCm / 2.54) * 600);
-    const outputHeight = Math.round((heightCm / 2.54) * 600);
-    const pixelsPerMeterX = Math.round(outputWidth / (widthCm / 100));
-    const pixelsPerMeterY = Math.round(outputHeight / (heightCm / 100));
-    const chunk = new Uint8Array(21);
-    const chunkView = new DataView(chunk.buffer);
-    chunkView.setUint32(0, 9, false);
-    chunk.set([112, 72, 89, 115], 4);
-    chunkView.setUint32(8, pixelsPerMeterX, false);
-    chunkView.setUint32(12, pixelsPerMeterY, false);
-    chunk[16] = 1;
-
-    let crc = 0xffffffff;
-    for (let index = 4; index < 17; index += 1) {
-      crc ^= chunk[index];
-      for (let bit = 0; bit < 8; bit += 1) {
-        crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
-      }
-    }
-    chunkView.setUint32(17, (crc ^ 0xffffffff) >>> 0, false);
-
-    const output = new Uint8Array(source.length + chunk.length);
-    output.set(source.subarray(0, ihdrEnd));
-    output.set(chunk, ihdrEnd);
-    output.set(source.subarray(ihdrEnd), ihdrEnd + chunk.length);
-    return new Blob([output], { type: "image/png" });
-  }
-
-  async function composeQrImageBlob(
-    qrBlob,
-    { nomorAset = "", physicalSizeCm = null } = {},
-  ) {
-    const label = String(nomorAset || "").trim();
-    const sourceUrl = URL.createObjectURL(qrBlob);
-    try {
-      const qrImg = await loadCanvasImage(sourceUrl);
-      const logoImg = await loadCanvasImage(tthQrLogo).catch(() => null);
-
-      const qrSize = Math.max(qrImg.naturalWidth || qrImg.width || 256, 400);
-      const padding = 16;
-      const footerHeight = 64;
-      const footerGap = 8;
-      const canvasWidth = qrSize + padding * 2;
-      const canvasHeight = padding + qrSize + footerGap + footerHeight;
-      const outputWidth = physicalSizeCm
-        ? Math.round((physicalSizeCm.width / 2.54) * 600)
-        : 0;
-      const outputHeight = physicalSizeCm
-        ? Math.round((physicalSizeCm.height / 2.54) * 600)
-        : 0;
-
-      const canvas = document.createElement("canvas");
-      canvas.width = physicalSizeCm ? outputWidth : canvasWidth * 2;
-      canvas.height = physicalSizeCm ? outputHeight : canvasHeight * 2;
-
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return qrBlob;
-      if (physicalSizeCm) {
-        const margin = Math.round(canvas.height * 0.04);
-        const qrSide = canvas.height - margin * 2;
-        const gap = Math.round(canvas.height * 0.015);
-        const contentLeft = margin + qrSide + gap;
-        const contentWidth = canvas.width - margin - contentLeft;
-        const contentHeight = canvas.height - margin * 2;
-
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(qrImg, margin, margin, qrSide, qrSide);
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "high";
-
-        let logoWidth = 0;
-        let logoHeight = 0;
-        if (logoImg) {
-          const naturalW = logoImg.naturalWidth || logoImg.width || 1024;
-          const naturalH = logoImg.naturalHeight || logoImg.height || 607;
-          const logoRatio = naturalW / naturalH;
-          logoWidth = Math.min(contentWidth, contentHeight * 0.42 * logoRatio);
-          logoHeight = logoWidth / logoRatio;
-        }
-
-        let fontSize = 0;
-        if (label) {
-          fontSize = Math.round(contentHeight * 0.18);
-          ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-          while (fontSize > 12 && ctx.measureText(label).width > contentWidth) {
-            fontSize -= 1;
-            ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-          }
-        }
-
-        const stackGap = logoImg && label ? Math.round(contentHeight * 0.025) : 0;
-        const stackHeight = logoHeight + stackGap + fontSize;
-        let stackTop = margin + (contentHeight - stackHeight) / 2;
-        if (logoImg) {
-          ctx.drawImage(
-            logoImg,
-            contentLeft,
-            stackTop,
-            logoWidth,
-            logoHeight,
-          );
-          stackTop += logoHeight + stackGap;
-        }
-        if (label) {
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
-          ctx.fillStyle = "#0f172a";
-          ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-          ctx.fillText(label, contentLeft, stackTop + fontSize / 2);
-        }
-
-      } else {
-        ctx.scale(2, 2);
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(qrImg, padding, padding, qrSize, qrSize);
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "high";
-
-        const footerCenterY =
-          padding + qrSize + footerGap + Math.floor(footerHeight / 2);
-        const maxContentWidth = canvasWidth - padding * 2;
-        let logoW = 0;
-        let logoH = 0;
-        if (logoImg) {
-          const naturalW = logoImg.naturalWidth || logoImg.width || 1024;
-          const naturalH = logoImg.naturalHeight || logoImg.height || 607;
-          logoH = footerHeight;
-          logoW = Math.round((naturalW / naturalH) * logoH);
-        }
-
-        const separatorGap = logoImg && label ? 3 : 0;
-        const maxLabelWidth = Math.max(
-          60,
-          maxContentWidth -
-            logoW -
-            (separatorGap > 0 ? separatorGap * 2 + 1 : 0),
-        );
-        let fontSize = 46;
-        let labelWidth = 0;
-        if (label) {
-          ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-          while (fontSize > 11 && ctx.measureText(label).width > maxLabelWidth) {
-            fontSize -= 1;
-            ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-          }
-          labelWidth = ctx.measureText(label).width;
-        }
-        const separatorWidth = logoImg && label ? separatorGap * 2 + 1 : 0;
-        const totalWidth = logoW + separatorWidth + labelWidth;
-        let cursorX = Math.round((canvasWidth - totalWidth) / 2);
-
-        if (label) {
-          ctx.fillStyle = "#0f172a";
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
-          ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-          ctx.fillText(label, cursorX, footerCenterY);
-          cursorX += labelWidth;
-        }
-
-        if (logoImg && label) {
-          cursorX += separatorGap;
-          ctx.strokeStyle = "#cbd5e1";
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(cursorX + 0.5, footerCenterY - 18);
-          ctx.lineTo(cursorX + 0.5, footerCenterY + 18);
-          ctx.stroke();
-          cursorX += 1 + separatorGap;
-        }
-
-        if (logoImg) {
-          ctx.drawImage(
-            logoImg,
-            cursorX,
-            Math.round(footerCenterY - logoH / 2),
-            logoW,
-            logoH,
-          );
-        }
-      }
-
-      const outputBlob = await new Promise((resolve, reject) => {
-        canvas.toBlob((result) => {
-          if (!result) {
-            reject(new Error("Gagal membuat file QR Code."));
-            return;
-          }
-          resolve(result);
-        }, "image/png");
-      });
-      return physicalSizeCm
-        ? await addPngPhysicalSize(
-            outputBlob,
-            physicalSizeCm.width,
-            physicalSizeCm.height,
-          )
-        : outputBlob;
-    } finally {
-      URL.revokeObjectURL(sourceUrl);
-    }
   }
 
   async function handleDownloadQR(widthCm, heightCm) {
@@ -1873,7 +1675,90 @@ export default function EquipmentDetail({
                     label="Nama Peralatan"
                     value={peralatan.nama_peralatan}
                   />
-                  <InfoRow label="No. Aset" value={peralatan.nomor_aset} mono />
+                  <div className="equipment-info-row">
+                    <div className="equipment-info-row__label">No. Aset</div>
+                    {editingAssetNumber ? (
+                      <form onSubmit={handleUpdateAssetNumber}>
+                        <input
+                          className="form-input"
+                          aria-label="Nomor aset"
+                          maxLength={50}
+                          placeholder="Contoh: 001/IQA"
+                          value={assetNumberDraft}
+                          onChange={(event) =>
+                            setAssetNumberDraft(event.target.value)
+                          }
+                          disabled={savingAssetNumber}
+                        />
+                        <div
+                          style={{
+                            display: "flex",
+                            gap: 8,
+                            marginTop: 8,
+                          }}
+                        >
+                          <button
+                            type="submit"
+                            className="btn btn-primary btn-sm"
+                            disabled={savingAssetNumber}
+                          >
+                            {savingAssetNumber ? "Menyimpan..." : "Simpan"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={savingAssetNumber}
+                            onClick={() => {
+                              setEditingAssetNumber(false);
+                              setAssetNumberMessage("");
+                            }}
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span className="equipment-info-row__value is-mono">
+                          {peralatan.nomor_aset || "–"}
+                        </span>
+                        {canEditEquipment && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              setAssetNumberDraft(peralatan.nomor_aset || "");
+                              setEditingAssetNumber(true);
+                              setAssetNumberMessage("");
+                            }}
+                          >
+                            Ubah
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {assetNumberMessage && (
+                      <p
+                        role="status"
+                        style={{
+                          marginTop: 6,
+                          fontSize: "var(--text-xs)",
+                          color: assetNumberMessage.startsWith("Gagal")
+                            ? "var(--clr-error-500)"
+                            : "var(--clr-success-500)",
+                        }}
+                      >
+                        {assetNumberMessage}
+                      </p>
+                    )}
+                  </div>
                   <InfoRow
                     label="Kategori"
                     value={peralatan.kategori_peralatan?.nama_kategori || "–"}

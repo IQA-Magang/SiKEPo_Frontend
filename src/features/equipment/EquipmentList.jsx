@@ -14,6 +14,7 @@ import {
   getEquipmentId,
   getEquipmentCategoryId,
   peralatanApi,
+  fetchBlobWithAuth,
   labsApi,
   ruanganApi,
   peminjamanApi,
@@ -27,6 +28,32 @@ import TableFilters from "../../shared/components/ui/TableFilters.jsx";
 import WorkflowGuide from "../../shared/components/ui/WorkflowGuide.jsx";
 import { useToast } from "../../app/providers/ToastContext.jsx";
 import { useLiveRefresh } from "../../shared/lib/liveSync.js";
+import { composeQrImageBlob } from "../../shared/lib/qrCodeImage.js";
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        reject(new Error("Gagal membaca gambar QR."));
+        return;
+      }
+      resolve(reader.result);
+    };
+    reader.onerror = () => reject(new Error("Gagal membaca gambar QR."));
+    reader.readAsDataURL(blob);
+  });
+}
 
 // ------------------------------------------------------------------
 // Daftar Peralatan
@@ -61,6 +88,8 @@ export default function EquipmentList({
   const [bulkResult, setBulkResult] = useState(null);
   const [bulkInputKey, setBulkInputKey] = useState(0);
   const [bulkDragOver, setBulkDragOver] = useState(false);
+  const [qrPdfDownloadingSize, setQrPdfDownloadingSize] = useState("");
+  const [qrPdfProgress, setQrPdfProgress] = useState(0);
   const hariIni = new Date();
   const hariIniStr = `${hariIni.getFullYear()}-${String(hariIni.getMonth() + 1).padStart(2, "0")}-${String(hariIni.getDate()).padStart(2, "0")}`;
   const jadwalPerAlat = new Map();
@@ -166,6 +195,120 @@ export default function EquipmentList({
     }
   }
 
+  async function downloadApprovedEquipmentQrPdf(widthCm, heightCm) {
+    if (approvedEquipmentForQr.length === 0) {
+      showError("Belum ada peralatan terverifikasi untuk diunduh.");
+      return;
+    }
+
+    const sizeKey = `${widthCm}x${heightCm}`;
+    const sizeLabel = `${String(widthCm).replace(".", ",")} × ${String(heightCm).replace(".", ",")} cm`;
+    const labelWidthMm = widthCm * 10;
+    const labelHeightMm = heightCm * 10;
+    const gridGapMm = 3;
+    const columnCount = Math.floor((194 + gridGapMm) / (labelWidthMm + gridGapMm));
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      showError("Izinkan pop-up browser untuk membuat PDF QR.");
+      return;
+    }
+
+    setQrPdfDownloadingSize(sizeKey);
+    setQrPdfProgress(0);
+    printWindow.document.write(
+      `<!doctype html><title>Menyiapkan QR Peralatan ${sizeLabel}</title><p style='font:16px Arial;padding:24px'>Menyiapkan QR Code peralatan ${sizeLabel}...</p>`,
+    );
+    printWindow.document.close();
+
+    try {
+      const qrItems = [];
+      const batchSize = 8;
+      for (let start = 0; start < approvedEquipmentForQr.length; start += batchSize) {
+        const batch = approvedEquipmentForQr.slice(start, start + batchSize);
+        const batchItems = await Promise.all(
+          batch.map(async (equipment) => {
+            const assetNumber = String(equipment.nomor_aset).trim();
+            try {
+              const blob = await fetchBlobWithAuth(
+                `/api/peralatan/${getEquipmentId(equipment)}/qr`,
+                { cache: "no-store" },
+              );
+              const labelBlob = await composeQrImageBlob(blob, {
+                nomorAset: assetNumber,
+                physicalSizeCm: { width: widthCm, height: heightCm },
+                labelBorder: true,
+                assetNumberScale: 1.3,
+              });
+              return {
+                assetNumber,
+                image: await blobToDataUrl(labelBlob),
+              };
+            } catch (downloadError) {
+              throw new Error(
+                `QR nomor aset ${assetNumber} gagal dimuat: ${downloadError.message}`,
+                { cause: downloadError },
+              );
+            }
+          }),
+        );
+        qrItems.push(...batchItems);
+        setQrPdfProgress(qrItems.length);
+      }
+
+      const cards = qrItems.map(({ assetNumber, image }) => `
+        <article class="qr-card">
+          <img src="${image}" alt="QR Code ${escapeHtml(assetNumber)}">
+        </article>
+      `).join("");
+      printWindow.document.open();
+      printWindow.document.write(`<!doctype html>
+        <html lang="id">
+          <head>
+            <meta charset="utf-8">
+            <title></title>
+            <style>
+              @page { size: A4 portrait; margin: 8mm; }
+              * { box-sizing: border-box; }
+              body { margin: 0; color: #0f172a; font-family: Arial, sans-serif; }
+              .qr-grid {
+                display: grid;
+                grid-template-columns: repeat(${columnCount}, ${labelWidthMm}mm);
+                justify-content: center;
+                gap: ${gridGapMm}mm;
+              }
+              .qr-card {
+                width: ${labelWidthMm}mm;
+                height: ${labelHeightMm}mm;
+                break-inside: avoid;
+                page-break-inside: avoid;
+              }
+              .qr-card img { display: block; width: ${labelWidthMm}mm; height: ${labelHeightMm}mm; }
+              @media screen {
+                body { padding: 12mm; }
+                .qr-card { background: white; }
+              }
+            </style>
+          </head>
+          <body>
+            <main class="qr-grid">${cards}</main>
+            <script>
+              window.onload = () => {
+                window.focus();
+                window.print();
+              };
+              window.onafterprint = () => window.close();
+            </script>
+          </body>
+        </html>`);
+      printWindow.document.close();
+    } catch (downloadError) {
+      printWindow.close();
+      showError(downloadError.message || "Gagal membuat PDF QR peralatan.");
+    } finally {
+      setQrPdfDownloadingSize("");
+    }
+  }
+
   async function submitBulkUpload(event) {
     event.preventDefault();
     if (!canCreate || !bulkWorkbook) return;
@@ -239,6 +382,12 @@ export default function EquipmentList({
 
   // Filter
   const roomsById = new Map(rooms.map((room) => [String(room.id), room]));
+  const approvedEquipmentForQr = list.filter(
+    (equipment) =>
+      equipment.status_verifikasi === "Disetujui" &&
+      equipment.nomor_aset &&
+      getEquipmentId(equipment),
+  );
   const filtered = list.filter((p) => {
     const q = search.toLowerCase();
     const matchQ =
@@ -654,6 +803,32 @@ export default function EquipmentList({
                 id="btn-upload-excel-peralatan"
               >
                 <Upload size={16} /> Upload Excel
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => downloadApprovedEquipmentQrPdf(2.5, 1.5)}
+                disabled={Boolean(qrPdfDownloadingSize) || approvedEquipmentForQr.length === 0}
+                id="btn-download-qr-peralatan"
+                title="Unduh QR Code semua peralatan yang disetujui dengan ukuran 2,5 × 1,5 cm"
+              >
+                <Download size={16} />{" "}
+                {qrPdfDownloadingSize === "2.5x1.5"
+                  ? `Menyiapkan QR ${qrPdfProgress}/${approvedEquipmentForQr.length}...`
+                  : "QR PDF 2,5 × 1,5 cm"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => downloadApprovedEquipmentQrPdf(3.5, 2)}
+                disabled={Boolean(qrPdfDownloadingSize) || approvedEquipmentForQr.length === 0}
+                id="btn-download-qr-peralatan-large"
+                title="Unduh QR Code semua peralatan yang disetujui dengan ukuran 3,5 × 2 cm"
+              >
+                <Download size={16} />{" "}
+                {qrPdfDownloadingSize === "3.5x2"
+                  ? `Menyiapkan QR ${qrPdfProgress}/${approvedEquipmentForQr.length}...`
+                  : "QR PDF 3,5 × 2 cm"}
               </button>
               <button
                 className="btn btn-primary"

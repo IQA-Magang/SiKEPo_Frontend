@@ -105,6 +105,7 @@ export default function EquipmentCreate({ onNavigate }) {
     tgl_kedaluwarsa: '',
     status_ketersediaan: 'Tersedia',
   });
+  const [nomorAsetTouched, setNomorAsetTouched] = useState(false);
 
   useEffect(() => {
     async function loadOptions() {
@@ -135,6 +136,12 @@ export default function EquipmentCreate({ onNavigate }) {
   }, []);
 
   function setField(name, value) {
+    if (name === 'nomor_aset') {
+      setNomorAsetTouched(true);
+    } else if (name === 'lab_id' || name === 'kelompok_aset_id') {
+      setNomorAsetTouched(false);
+    }
+
     setForm((prev) => {
       const updated = { ...prev, [name]: value };
       if (name === 'lab_id') {
@@ -792,11 +799,13 @@ export default function EquipmentCreate({ onNavigate }) {
                       className="form-input"
                       aria-describedby="help-input-nomor-aset"
                       inputMode="numeric"
-                      placeholder={recommendedNomorAset ? '' : 'Contoh: 001'}
+                      placeholder="Contoh: 001"
                       value={
                         form.nomor_aset
                           ? String(form.nomor_aset).split('/')[0]
-                          : String(recommendedNomorAset).split('/')[0]
+                          : nomorAsetTouched
+                            ? ''
+                            : String(recommendedNomorAset).split('/')[0]
                       }
                       onChange={(e) => setField('nomor_aset', e.target.value)}
                     />
