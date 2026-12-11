@@ -1373,7 +1373,7 @@ export default function LoanApproval({ onNavigate }) {
         return {
           canHandover: true,
           step: "pengelola",
-          label: "Pengisian Pemeriksaan Kondisi & TTD Pengelola",
+          label: "Pengisian Pemeriksaan Kondisi",
         };
       }
       return null;
@@ -1448,7 +1448,7 @@ export default function LoanApproval({ onNavigate }) {
       return {
         canHandover: true,
         step: "pengelola",
-        label: "Pengisian Pemeriksaan Kondisi & TTD Pengelola",
+        label: "Pengisian Pemeriksaan Kondisi",
       };
     }
     // Tahap 4B: Peminjam konfirmasi penerimaan & TTD
@@ -1851,11 +1851,9 @@ export default function LoanApproval({ onNavigate }) {
     setCheckoutStep(step);
 
     setCheckoutNote(loan.serah_terima_keluar?.catatan || "");
-    setCheckoutSigPengelola(
-      loan.serah_terima_keluar?.ttd_pengelola ||
-      (step === "pengelola" ? userSavedSig : "") ||
-      "",
-    );
+    // Pengelola tidak bertanda tangan saat serah terima keluar (keputusan 11 Des 2026);
+    // nilai ini hanya menampilkan ttd pada data lama.
+    setCheckoutSigPengelola(loan.serah_terima_keluar?.ttd_pengelola || "");
     setCheckoutSigPeminjam(
       loan.serah_terima_keluar?.ttd_peminjam ||
       (step === "peminjam" ? userSavedSig : "") ||
@@ -2255,7 +2253,11 @@ export default function LoanApproval({ onNavigate }) {
       }
     }
 
-    if (decisionAction === "setuju" && !digitalSignature?.trim()) {
+    // Tanda tangan persetujuan hanya untuk Manager Lab peminjam dan Manager Lab pemilik;
+    // Pengelola Peralatan tidak bertanda tangan (keputusan rapat 11 Des 2026).
+    const butuhTtd = activeReviewStage !== "pengelola";
+
+    if (decisionAction === "setuju" && butuhTtd && !digitalSignature?.trim()) {
       toastError(
         "Tanda tangan digital wajib dibubuhkan sebelum menyetujui pengajuan.",
       );
@@ -2273,7 +2275,7 @@ export default function LoanApproval({ onNavigate }) {
       const body = {
         keputusan: decisionAction, // "setuju" atau "tolak"
         catatan: decisionNote.trim(),
-        ttd: digitalSignature?.trim() || "",
+        ttd: butuhTtd ? digitalSignature?.trim() || "" : "",
       };
 
       if (activeReviewStage === "pengelola") {
@@ -2442,16 +2444,6 @@ export default function LoanApproval({ onNavigate }) {
         }
       }
 
-      // 3. Tanda tangan Pengelola Peralatan wajib jika tidak ada butir TS
-      if (
-        !adaItemTS &&
-        (!checkoutSigPengelola?.trim() ||
-          checkoutSigPengelola === FALLBACK_EMPTY_PNG)
-      ) {
-        toastError("Tanda tangan Pengelola Peralatan wajib dibubuhkan.");
-        return;
-      }
-
       setIsSubmitting(true);
       try {
         const payload = {
@@ -2460,9 +2452,8 @@ export default function LoanApproval({ onNavigate }) {
             keterangan: it.keterangan ? it.keterangan.trim() : "",
           })),
           catatan: checkoutNote ? checkoutNote.trim() : "",
-          ttd:
-            checkoutSigPengelola?.trim() ||
-            (adaItemTS ? FALLBACK_EMPTY_PNG : ""),
+          // Pemeriksaan kondisi oleh Pengelola tanpa tanda tangan.
+          ttd: "",
         };
 
         const res = await peminjamanApi.serahTerima(selectedLoan.id, payload);
@@ -6603,7 +6594,8 @@ export default function LoanApproval({ onNavigate }) {
                         )}
 
                       {/* Signature Pad */}
-                      {decisionAction === "setuju" && (
+                      {decisionAction === "setuju" &&
+                        activeReviewStage !== "pengelola" && (
                         <DigitalSignaturePad
                           value={digitalSignature}
                           onChange={setDigitalSignature}
@@ -7758,22 +7750,7 @@ export default function LoanApproval({ onNavigate }) {
                 )}
 
                 {/* Area Tanda Tangan Digital */}
-                {checkoutStep === "pengelola" ? (
-                  countTS === 0 && (
-                    <div style={{ marginBottom: "var(--sp-4)" }}>
-                      <DigitalSignaturePad
-                        value={checkoutSigPengelola}
-                        onChange={setCheckoutSigPengelola}
-                        label="Tanda Tangan Pengelola Peralatan"
-                        required={true}
-                        helperText="Tanda tangan digital untuk mengesahkan inspeksi fisik Pemeriksaan Kondisi"
-                        savedSignature={userSavedSig}
-                        onRestore={() => setCheckoutSigPengelola(userSavedSig)}
-                        onForgetSaved={handleForgetSavedSig}
-                      />
-                    </div>
-                  )
-                ) : (
+                {checkoutStep === "pengelola" ? null : (
                   /* Langkah 4B (Peminjam): Tampilkan Status TTD Pengelola + Signature Pad Peminjam */
                   <div
                     style={{
@@ -7805,7 +7782,7 @@ export default function LoanApproval({ onNavigate }) {
                             letterSpacing: "0.5px",
                           }}
                         >
-                          1. TTD Pengelola Peralatan (Disahkan)
+                          1. Pemeriksaan Pengelola Peralatan (Selesai)
                         </div>
                         <div
                           style={{
@@ -7826,7 +7803,7 @@ export default function LoanApproval({ onNavigate }) {
                             marginTop: 2,
                           }}
                         >
-                          Status: Telah memeriksa & menandatangani Pemeriksaan Kondisi
+                          Status: Telah memeriksa kondisi alat (Pemeriksaan Kondisi)
                         </div>
                       </div>
 

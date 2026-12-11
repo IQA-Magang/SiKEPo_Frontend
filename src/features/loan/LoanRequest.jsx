@@ -14,12 +14,10 @@ import {
   labsApi,
   ruanganApi,
   peminjamanApi,
-  akunApi,
   getEquipmentId,
   formatPhotoUrl,
   STATUS_BADGE_CLASS,
 } from '../../shared/services/api.js';
-import SignatureField from '../../shared/components/ui/SignatureField.jsx';
 import { useToast } from '../../app/providers/ToastContext.jsx';
 import { useNavigate } from '../../app/router/Router.jsx';
 
@@ -87,8 +85,6 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
   // dipilih tidak bertumpuk dengan peminjaman orang lain.
   const [schedules, setSchedules] = useState([]);
   const [scheduleLoading, setScheduleLoading] = useState(false);
-  const [applicantSignature, setApplicantSignature] = useState('');
-  const [userSavedSig, setUserSavedSig] = useState('');
   const [targetLabId, setTargetLabId] = useState('');
   const [targetRoomId, setTargetRoomId] = useState('');
 
@@ -131,20 +127,6 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
       tujuan_penggunaan: text.trim() ? `Lainnya: ${text.trim()}` : '',
     }));
   };
-
-  // Muat tanda tangan tersimpan akun untuk pra-isi kanvas pemohon
-  useEffect(() => {
-    let cancelled = false;
-    akunApi.getTtd()
-      .then((res) => {
-        if (!cancelled && res?.data?.ttd) {
-          setUserSavedSig(res.data.ttd);
-          setApplicantSignature(res.data.ttd);
-        }
-      })
-      .catch(() => { });
-    return () => { cancelled = true; };
-  }, []);
 
   // Sync selectedId when equipmentId prop changes
   useEffect(() => {
@@ -412,9 +394,6 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
     if (!form.kebutuhan_kelengkapan?.trim()) {
       return 'Kelengkapan dan aksesori wajib diisi.';
     }
-    if (!applicantSignature?.trim()) {
-      return 'Tanda tangan peminjam wajib dibubuhkan.';
-    }
     return '';
   }
 
@@ -444,7 +423,8 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
         kebutuhan_kelengkapan: form.kebutuhan_kelengkapan?.trim() || '',
         kebutuhan_aksesori: '',
         catatan: form.catatan?.trim() || '',
-        ttd: applicantSignature.trim(),
+        // Pengajuan tidak memakai tanda tangan peminjam (keputusan rapat 11 Des 2026);
+        // tanda tangan hanya dari Manager Lab peminjam dan Manager Lab pemilik.
       };
 
       const res = await peminjamanApi.create(payload);
@@ -1180,28 +1160,6 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
               onChange={(e) => setForm({ ...form, catatan: e.target.value })}
             />
           </div>
-        </div>
-
-        {/* G. Tanda Tangan Pemohon */}
-        <div style={{ marginBottom: 'var(--sp-6)' }}>
-          <h3 style={{ fontSize: 'var(--text-base)', fontWeight: 'var(--fw-bold)', marginBottom: 'var(--sp-3)' }}>
-            G. Tanda Tangan Pemohon
-          </h3>
-          <SignatureField
-            label="Tanda Tangan Pemohon / Peminjam"
-            value={applicantSignature}
-            onChange={setApplicantSignature}
-            required={true}
-            savedSignature={userSavedSig}
-            onRestore={() => setApplicantSignature(userSavedSig)}
-            onForgetSaved={() => {
-              akunApi.deleteTtd().catch(() => { });
-              setUserSavedSig('');
-              setApplicantSignature('');
-            }}
-            savedSignatureHint="Tanda tangan tersimpan di akun Anda dan otomatis digunakan untuk pengajuan peminjaman."
-            inputHint="Goreskan tanda tangan digital pemohon"
-          />
         </div>
 
         {/* Peringatan dekat tombol submit bila peralatan sedang diajukan */}
