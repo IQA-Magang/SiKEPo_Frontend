@@ -822,13 +822,26 @@ export default function EquipmentList({
                 className="btn btn-secondary"
                 onClick={() => downloadApprovedEquipmentQrPdf(3.5, 2)}
                 disabled={Boolean(qrPdfDownloadingSize) || approvedEquipmentForQr.length === 0}
-                id="btn-download-qr-peralatan-large"
+                id="btn-download-qr-peralatan-extra-large"
                 title="Unduh QR Code semua peralatan yang disetujui dengan ukuran 3,5 × 2 cm"
               >
                 <Download size={16} />{" "}
                 {qrPdfDownloadingSize === "3.5x2"
                   ? `Menyiapkan QR ${qrPdfProgress}/${approvedEquipmentForQr.length}...`
                   : "QR PDF 3,5 × 2 cm"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => downloadApprovedEquipmentQrPdf(5, 3)}
+                disabled={Boolean(qrPdfDownloadingSize) || approvedEquipmentForQr.length === 0}
+                id="btn-download-qr-peralatan-large"
+                title="Unduh QR Code semua peralatan yang disetujui dengan ukuran 5 × 3 cm"
+              >
+                <Download size={16} />{" "}
+                {qrPdfDownloadingSize === "5x3"
+                  ? `Menyiapkan QR ${qrPdfProgress}/${approvedEquipmentForQr.length}...`
+                  : "QR PDF Besar 5 × 3 cm"}
               </button>
               <button
                 className="btn btn-primary"

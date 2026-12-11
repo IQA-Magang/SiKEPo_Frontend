@@ -2142,6 +2142,16 @@ export default function EquipmentDetail({
                   >
                     <Download size={14} /> Unduh QR 3,5 × 2 cm
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadQR(5, 3)}
+                    disabled={!qrSrc}
+                    className="btn btn-secondary btn-sm"
+                    id="btn-unduh-qr-50x30cm"
+                    style={{ cursor: "pointer" }}
+                  >
+                    <Download size={14} /> Unduh QR Besar 5 × 3 cm
+                  </button>
                 </div>
               ) : (
                 <div className="empty-state" style={{ padding: "var(--sp-6)" }}>

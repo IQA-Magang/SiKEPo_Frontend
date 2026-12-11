@@ -9,13 +9,14 @@ import ImageScanner from './qr-scanner/ImageScanner.jsx';
 import ManualIdSearch from './qr-scanner/ManualIdSearch.jsx';
 
 function decodeQrCandidates(imageData, width, height) {
-  const candidates = [
-    { data: imageData.data, width, height },
-  ];
+  const candidates = [{ data: imageData.data, width, height }];
+  const scaleFactors = [1.5, 2];
 
-  const scaledWidth = Math.min(1600, Math.max(width * 2, 800));
-  const scaledHeight = Math.round((height * scaledWidth) / width);
-  if (scaledWidth !== width || scaledHeight !== height) {
+  for (const scaleFactor of scaleFactors) {
+    const scaledWidth = Math.min(1800, Math.round(width * scaleFactor));
+    const scaledHeight = Math.min(1800, Math.round(height * scaleFactor));
+    if (scaledWidth === width && scaledHeight === height) continue;
+
     const sourceCanvas = document.createElement('canvas');
     sourceCanvas.width = width;
     sourceCanvas.height = height;
@@ -38,10 +39,12 @@ function decodeQrCandidates(imageData, width, height) {
   }
 
   for (const candidate of candidates) {
-    const code = jsQR(candidate.data, candidate.width, candidate.height, {
-      inversionAttempts: 'attemptBoth',
-    });
-    if (code?.data) return code.data;
+    for (const inversionAttempts of ['attemptBoth', 'invertFirst']) {
+      const code = jsQR(candidate.data, candidate.width, candidate.height, {
+        inversionAttempts,
+      });
+      if (code?.data) return code.data;
+    }
   }
 
   return '';
