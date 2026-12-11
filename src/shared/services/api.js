@@ -323,6 +323,7 @@ export const authApi = {
 // USERS  — /api/users
 // GET /          → { success, data: User[] } [admin]
 // GET /manager/  → { success, data: User[] } [manager, scoped to lab]
+// GET /me        → { success, data: User, token? } [authenticated]
 // GET /:id       → { success, data: User }
 // POST /         → { success, data: User }  [admin]
 // PUT /:id       → { success, data: User }  [admin]
@@ -348,6 +349,7 @@ export const usersApi = {
       method: 'PATCH',
       body: JSON.stringify({ pengelola }),
     }),
+  getCurrent: () => fetchWithAuth('/api/users/me'),
   changePassword: (body) =>
     fetchWithAuth('/api/users/me/password', {
       method: 'PUT',

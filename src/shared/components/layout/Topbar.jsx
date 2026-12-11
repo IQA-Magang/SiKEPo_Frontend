@@ -23,6 +23,12 @@ export default function Topbar({ currentPath, onNavigate, onToggleSidebar, onSea
     setUser(getCurrentUser());
   }, [currentPath]);
 
+  useEffect(() => {
+    const handleProfileUpdated = () => setUser(getCurrentUser());
+    window.addEventListener('sikepo_user_profile_updated', handleProfileUpdated);
+    return () => window.removeEventListener('sikepo_user_profile_updated', handleProfileUpdated);
+  }, []);
+
   // Handle outside click for profile dropdown
   useEffect(() => {
     const handleOutsideClick = (e) => {
