@@ -407,6 +407,7 @@ export default function EquipmentDetail({
         );
         const brandedBlob = await composeQrImageBlob(blob, {
           nomorAset: peralatan?.nomor_aset,
+          physicalSizeCm: { width: 3.5, height: 2 },
         });
         if (!active) return;
         objectUrl = URL.createObjectURL(brandedBlob);

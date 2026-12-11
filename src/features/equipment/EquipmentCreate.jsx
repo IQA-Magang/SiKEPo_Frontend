@@ -35,6 +35,8 @@ export default function EquipmentCreate({ onNavigate }) {
   const [labs, setLabs] = useState([]);
   const [ruangan, setRuangan] = useState([]);
   const [kelompokAset, setKelompokAset] = useState([]);
+  const [existingEquipment, setExistingEquipment] = useState([]);
+  const [assetNumberLoadError, setAssetNumberLoadError] = useState('');
   const categories = STATIC_EQUIPMENT_CATEGORIES;
   const [loadingOpts, setLoadingOpts] = useState(true);
 
@@ -107,14 +109,24 @@ export default function EquipmentCreate({ onNavigate }) {
   useEffect(() => {
     async function loadOptions() {
       try {
-        const [l, r, k] = await Promise.allSettled([
+        const [l, r, k, p] = await Promise.allSettled([
           labsApi.getAll(),
           ruanganApi.getAll(),
           kelompokAssetApi.getAll(),
+          peralatanApi.getAll(),
         ]);
         if (l.status === 'fulfilled') setLabs(l.value.data || []);
         if (r.status === 'fulfilled') setRuangan(r.value.data || []);
         if (k.status === 'fulfilled') setKelompokAset(k.value.data || []);
+        if (p.status === 'fulfilled' && Array.isArray(p.value?.data)) {
+          setExistingEquipment(p.value.data);
+        } else {
+          setAssetNumberLoadError(
+            p.status === 'rejected'
+              ? p.reason?.message || 'Gagal memuat data nomor aset.'
+              : 'Format data peralatan tidak valid.',
+          );
+        }
       } finally {
         setLoadingOpts(false);
       }
@@ -284,7 +296,10 @@ export default function EquipmentCreate({ onNavigate }) {
     let equipmentId = createdEquipmentId;
     try {
       if (!equipmentId) {
-        const payload = buildEquipmentPayload(form);
+        const payload = buildEquipmentPayload({
+          ...form,
+          nomor_aset: form.nomor_aset || recommendedNomorAset,
+        });
         const res = await peralatanApi.create(payload);
         equipmentId = res.id || res.data?.id;
         if (!equipmentId) throw new Error('Peralatan tersimpan, tetapi ID peralatan tidak diterima.');
@@ -454,9 +469,20 @@ export default function EquipmentCreate({ onNavigate }) {
     }
   }
 
-  const selectedAssetGroupCode = kelompokAset.find(
+  const selectedAssetGroup = kelompokAset.find(
     (group) => String(group.id) === String(form.kelompok_aset_id),
-  )?.kode;
+  );
+  const selectedAssetGroupCode = selectedAssetGroup?.kode;
+  const highestAssetSequence = existingEquipment.reduce((highest, item) => {
+    if (String(item.kelompok_aset_id) !== String(form.kelompok_aset_id)) {
+      return highest;
+    }
+    const sequence = Number(String(item.nomor_aset || '').split('/')[0]);
+    return Number.isSafeInteger(sequence) ? Math.max(highest, sequence) : highest;
+  }, 0);
+  const recommendedNomorAset = selectedAssetGroupCode && !assetNumberLoadError
+    ? `${String(highestAssetSequence + 1).padStart(3, '0')}/${selectedAssetGroupCode}`
+    : '';
 
   return (
     <div className="page-container fade-in-up" style={{ maxWidth: 960, margin: '0 auto' }}>
@@ -759,19 +785,28 @@ export default function EquipmentCreate({ onNavigate }) {
                   </select>
                 </FormField>
 
-                <FormField label="Nomor Aset" htmlFor="input-nomor-aset" hint="Isi nomor urut saja; kode setelah / mengikuti Kelompok Aset. Kosongkan untuk dibuat otomatis." hintId="help-input-nomor-aset">
+                <FormField label="Nomor Aset" htmlFor="input-nomor-aset" hint="Nomor urut berikutnya disarankan berdasarkan peralatan dalam kelompok aset yang dipilih. Anda dapat mengubahnya." hintId="help-input-nomor-aset">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-2)' }}>
                     <input
                       id="input-nomor-aset"
                       className="form-input"
                       aria-describedby="help-input-nomor-aset"
                       inputMode="numeric"
-                      placeholder="Contoh: 001 (opsional)"
-                      value={String(form.nomor_aset || '').split('/')[0]}
+                      placeholder={recommendedNomorAset ? '' : 'Contoh: 001'}
+                      value={
+                        form.nomor_aset
+                          ? String(form.nomor_aset).split('/')[0]
+                          : String(recommendedNomorAset).split('/')[0]
+                      }
                       onChange={(e) => setField('nomor_aset', e.target.value)}
                     />
                     {selectedAssetGroupCode && <span aria-hidden="true">/{selectedAssetGroupCode}</span>}
                   </div>
+                  {assetNumberLoadError && (
+                    <p className="equipment-create-field-help" role="alert">
+                      Rekomendasi nomor aset tidak dapat dimuat: {assetNumberLoadError}
+                    </p>
+                  )}
                 </FormField>
               </div>
             )}
@@ -945,7 +980,9 @@ export default function EquipmentCreate({ onNavigate }) {
         {step === 4 && (() => {
           const selectedLab = labs.find((l) => String(l.id) === String(form.lab_id));
           const labCode = selectedLab?.kode_labs || 'Lab';
-          const customNomorAset = String(form.nomor_aset || '').trim();
+          const nomorAsetTersimpan = String(
+            form.nomor_aset || recommendedNomorAset,
+          ).trim();
           return (
           <div key="step-konfirmasi" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-6)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-3)', borderBottom: '1px solid var(--clr-dark-100)', paddingBottom: 'var(--sp-4)' }}>
@@ -958,7 +995,7 @@ export default function EquipmentCreate({ onNavigate }) {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)', background: 'var(--clr-dark-50)', padding: 'var(--sp-5)', borderRadius: 'var(--radius-lg)' }}>
               <ConfirmRow label="Nama Peralatan" value={form.nama_peralatan} />
-              <ConfirmRow label="Nomor Aset" value={customNomorAset ? `${customNomorAset} (Custom)` : `Otomatis (Format: Angka/${labCode})`} />
+              <ConfirmRow label="Nomor Aset" value={nomorAsetTersimpan || `Otomatis (Format: Angka/${labCode})`} />
 
               <ConfirmRow label="Foto Peralatan" value={photoFile ? photoFile.name : '–'} />
               <ConfirmRow label="Kategori" value={categories.find((k) => k.id === form.kategori_id)?.label || '–'} />
@@ -974,8 +1011,8 @@ export default function EquipmentCreate({ onNavigate }) {
             <div className="alert alert-info" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 'var(--sp-3)' }}>
               <Package size={18} style={{ flexShrink: 0 }} />
               <span>
-                {customNomorAset
-                  ? `Nomor aset yang akan disimpan: ${customNomorAset}`
+                {nomorAsetTersimpan
+                  ? `Nomor aset yang akan disimpan: ${nomorAsetTersimpan}`
                   : `Nomor aset akan otomatis digenerate dengan format Angka/${labCode} setelah disimpan.`}
               </span>
             </div>
