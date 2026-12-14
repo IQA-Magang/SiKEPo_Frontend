@@ -15,6 +15,7 @@ import {
   ruanganApi,
   peminjamanApi,
   getEquipmentId,
+  getEquipmentLabId,
   formatPhotoUrl,
   STATUS_BADGE_CLASS,
 } from '../../shared/services/api.js';
@@ -270,6 +271,38 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
   }
 
   const activeEquipmentInfo = detailEquipment || selectedEquipment;
+  const currentUserLabId =
+    currentUser?.labs_id ?? currentUser?.lab_id ?? currentUser?.labs?.id ?? null;
+  const roomsById = new Map(rooms.map((room) => [String(room.id), room]));
+  const selectedEquipmentLabId = activeEquipmentInfo
+    ? (getEquipmentLabId(activeEquipmentInfo, roomsById)
+      ?? activeEquipmentInfo.labs_id
+      ?? activeEquipmentInfo.lab_id
+      ?? activeEquipmentInfo.lab?.id
+      ?? activeEquipmentInfo.labs?.id
+      ?? null)
+    : null;
+  // Peminjaman peralatan milik lab sendiri hanya berlaku untuk eksternal (di luar TTH),
+  // karena peminjaman internal oleh staf lab sendiri tidak melalui alur peminjaman.
+  const isSameLabEquipment =
+    currentUserLabId != null &&
+    selectedEquipmentLabId != null &&
+    String(currentUserLabId) === String(selectedEquipmentLabId);
+
+  useEffect(() => {
+    if (!isSameLabEquipment) return;
+    setForm((prev) => {
+      if (prev.is_eksternal && prev.di_luar_tth) return prev;
+      return {
+        ...prev,
+        lokasi_penggunaan: prev.is_eksternal ? prev.lokasi_penggunaan : '',
+        is_eksternal: true,
+        di_luar_tth: true,
+      };
+    });
+    setTargetLabId('');
+    setTargetRoomId('');
+  }, [isSameLabEquipment]);
   const activePengajuan =
     activeEquipmentInfo?.pengajuan_aktif || schedules[0] || null;
   const isEquipmentBeingRequested = Boolean(
@@ -306,6 +339,7 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
   };
 
   function handleLocationTypeChange(isExternal) {
+    if (isSameLabEquipment && !isExternal) return;
     setForm((prev) => ({
       ...prev,
       lokasi_penggunaan: '',
@@ -368,6 +402,9 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
     if (tujuanOpsi === 'Lainnya' && !tujuanLainnya.trim()) {
       return 'Keterangan keperluan lainnya wajib diisi.';
     }
+    if (isSameLabEquipment && !form.is_eksternal) {
+      return 'Peralatan dari lab sendiri hanya dapat diajukan sebagai peminjaman eksternal (di luar TTH).';
+    }
     if (!form.lokasi_penggunaan.trim()) {
       if (form.is_eksternal) {
         return 'Lokasi tujuan eksternal wajib diisi.';
@@ -416,7 +453,7 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
         tujuan_penggunaan: finalTujuan,
         nomor_spk: form.nomor_spk?.trim() || '',
         lokasi_penggunaan: form.lokasi_penggunaan?.trim() || '',
-        is_eksternal: Boolean(form.is_eksternal || form.di_luar_tth),
+        is_eksternal: isSameLabEquipment ? true : Boolean(form.is_eksternal || form.di_luar_tth),
         rencana_tanggal_keluar: form.rencana_tanggal_keluar,
         rencana_tanggal_kembali: form.rencana_tanggal_kembali,
         kebutuhan_kelengkapan: form.kebutuhan_kelengkapan?.trim() || '',
@@ -829,30 +866,43 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
               <div
                 role="radio"
                 aria-checked={!form.is_eksternal}
-                tabIndex={0}
-                onClick={() => handleLocationTypeChange(false)}
+                aria-disabled={isSameLabEquipment}
+                tabIndex={isSameLabEquipment ? -1 : 0}
+                onClick={() => {
+                  if (!isSameLabEquipment) handleLocationTypeChange(false);
+                }}
                 onKeyDown={(e) => {
+                  if (isSameLabEquipment) return;
                   if (e.key === ' ' || e.key === 'Enter') {
                     e.preventDefault();
                     handleLocationTypeChange(false);
                   }
                 }}
+                title={
+                  isSameLabEquipment
+                    ? 'Peralatan milik lab Anda sendiri hanya dapat dipinjam untuk keperluan eksternal (di luar TTH).'
+                    : undefined
+                }
                 style={{
                   display: 'flex',
                   alignItems: 'flex-start',
                   gap: 'var(--sp-3)',
                   padding: '14px 16px',
                   borderRadius: 'var(--radius-lg, 8px)',
-                  border: !form.is_eksternal
-                    ? '2px solid var(--clr-primary-500, #EE2E24)'
-                    : '1.5px solid var(--clr-dark-200, #E2E8F0)',
-                  backgroundColor: !form.is_eksternal
-                    ? 'var(--clr-primary-50, #fef2f2)'
-                    : '#ffffff',
-                  boxShadow: !form.is_eksternal
+                  border: isSameLabEquipment
+                    ? '1.5px solid #9ca3af'
+                    : !form.is_eksternal
+                      ? '2px solid var(--clr-primary-500, #EE2E24)'
+                      : '1.5px solid var(--clr-dark-200, #E2E8F0)',
+                  backgroundColor: isSameLabEquipment
+                    ? '#e5e7eb'
+                    : !form.is_eksternal
+                      ? 'var(--clr-primary-50, #fef2f2)'
+                      : '#ffffff',
+                  boxShadow: !form.is_eksternal && !isSameLabEquipment
                     ? '0 2px 8px rgba(238, 46, 36, 0.12)'
                     : 'none',
-                  cursor: 'pointer',
+                  cursor: isSameLabEquipment ? 'not-allowed' : 'pointer',
                   transition: 'all 0.15s ease',
                   userSelect: 'none',
                 }}
@@ -862,8 +912,16 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
                     width: 36,
                     height: 36,
                     borderRadius: 'var(--radius-md, 6px)',
-                    backgroundColor: !form.is_eksternal ? 'var(--clr-primary-100, #fee2e2)' : 'var(--clr-dark-100, #f1f5f9)',
-                    color: !form.is_eksternal ? 'var(--clr-primary-600, #C92B21)' : 'var(--clr-dark-500, #64748B)',
+                    backgroundColor: isSameLabEquipment
+                      ? '#d1d5db'
+                      : !form.is_eksternal
+                        ? 'var(--clr-primary-100, #fee2e2)'
+                        : 'var(--clr-dark-100, #f1f5f9)',
+                    color: isSameLabEquipment
+                      ? '#4b5563'
+                      : !form.is_eksternal
+                        ? 'var(--clr-primary-600, #C92B21)'
+                        : 'var(--clr-dark-500, #64748B)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -879,12 +937,16 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
                       style={{
                         fontWeight: 'var(--fw-semibold, 600)',
                         fontSize: 'var(--text-sm)',
-                        color: !form.is_eksternal ? 'var(--clr-primary-800, #991b1b)' : 'var(--clr-dark-900, #0F172A)',
+                        color: isSameLabEquipment
+                          ? '#374151'
+                          : !form.is_eksternal
+                            ? 'var(--clr-primary-800, #991b1b)'
+                            : 'var(--clr-dark-900, #0F172A)',
                       }}
                     >
                       Internal TTH
                     </span>
-                    {!form.is_eksternal ? (
+                    {!form.is_eksternal && !isSameLabEquipment ? (
                       <CheckCircle2 size={18} style={{ color: 'var(--clr-primary-600, #C92B21)', flexShrink: 0 }} />
                     ) : (
                       <span
@@ -892,7 +954,9 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
                           width: 16,
                           height: 16,
                           borderRadius: '50%',
-                          border: '2px solid var(--clr-dark-300, #CBD5E1)',
+                          border: isSameLabEquipment
+                            ? '2px solid #9ca3af'
+                            : '2px solid var(--clr-dark-300, #CBD5E1)',
                           flexShrink: 0,
                         }}
                       />
@@ -902,11 +966,17 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
                     style={{
                       margin: '4px 0 0',
                       fontSize: 'var(--text-xs)',
-                      color: !form.is_eksternal ? 'var(--clr-primary-700, #b91c1c)' : 'var(--clr-dark-500, #64748B)',
+                      color: isSameLabEquipment
+                        ? '#4b5563'
+                        : !form.is_eksternal
+                          ? 'var(--clr-primary-700, #b91c1c)'
+                          : 'var(--clr-dark-500, #64748B)',
                       lineHeight: 1.4,
                     }}
                   >
-                    Penggunaan di laboratorium / ruangan internal TTH.
+                    {isSameLabEquipment
+                      ? 'Tidak tersedia untuk peralatan dari lab Anda sendiri.'
+                      : 'Penggunaan di laboratorium / ruangan internal TTH.'}
                   </p>
                 </div>
               </div>
@@ -997,6 +1067,11 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
                 </div>
               </div>
             </div>
+            {isSameLabEquipment && (
+              <span className="form-hint" style={{ display: 'block', marginTop: 6, color: '#9a3412' }}>
+                Alat milik lab sendiri hanya bisa diajukan sebagai peminjaman eksternal.
+              </span>
+            )}
           </div>
 
           {form.is_eksternal ? (

@@ -651,11 +651,6 @@ export default function EquipmentList({
         const detailPath = `/peralatan/detail/${equipmentId}?returnTo=${encodeURIComponent(returnPath)}`;
         const verificationPath = `/verifikasi/${equipmentId}?returnTo=${encodeURIComponent(returnPath)}`;
         const out = isCurrentlyOut(equipment);
-        const equipmentLabId = getEquipmentLabId(equipment, roomsById);
-        const isSameLab =
-          currentUserLabId != null &&
-          equipmentLabId != null &&
-          String(currentUserLabId) === String(equipmentLabId);
         return (
           <div style={{ display: "flex", gap: "var(--sp-1)" }}>
             {lifecycleView !== "all" && canViewVerification && !approved && !rejected && (
@@ -686,7 +681,6 @@ export default function EquipmentList({
               </>
             )}
             {canRequestLoan &&
-              !isSameLab &&
               approved &&
               equipment.status_alat === "Aktif" && (
               <div

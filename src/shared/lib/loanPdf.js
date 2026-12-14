@@ -188,9 +188,22 @@ export function buildLoanF006Html(loan) {
   // Bagian C: Persetujuan Peminjaman (hanya Manajer Peminjam & Manager Lab yang memakai gambar TTD)
   const labPeminjamLabel = unitPeminjam !== '-' ? unitPeminjam : 'Lab Peminjam';
   const labPemilikLabel = peralatan.lab_pemilik || 'Lab Pemilik';
-  const ttdMgrPeminjam = getCleanSignature(appMgrPeminjam.ttd || null, '2');
   const ttdMgrLab = getCleanSignature(appMgrLab.ttd || null, '4');
   const mgrPeminjamSkip = appMgrPeminjam.status === 'skipped';
+  // Bila Manajer Peminjam dan Manager Lab orangnya sama (status: skipped),
+  // kolom Mengetahui diisi memakai nama, ttd, dan tanggal dari Manager Lab.
+  const ttdMgrPeminjam = mgrPeminjamSkip
+    ? ttdMgrLab
+    : getCleanSignature(appMgrPeminjam.ttd || null, '2');
+  const mgrPeminjamNama = mgrPeminjamSkip
+    ? (appMgrLab.nama || appMgrPeminjam.nama || '')
+    : (appMgrPeminjam.nama || '');
+  const mgrPeminjamTanggal = mgrPeminjamSkip
+    ? (appMgrLab.tanggal || appMgrPeminjam.tanggal)
+    : appMgrPeminjam.tanggal;
+  const mgrPeminjamApproved = mgrPeminjamSkip
+    ? appMgrLab.status === 'approved'
+    : appMgrPeminjam.status === 'approved';
 
   // Bagian D: Serah Terima dan Pemeriksaan Kondisi
   const butirKeluar = Array.isArray(serahKeluar.lampiran_a) ? serahKeluar.lampiran_a : [];
@@ -370,9 +383,9 @@ export function buildLoanF006Html(loan) {
         ${renderNameTimeCell(peminjamNama, loan.tanggal_pengajuan)}
       </td>
       <td>
-        <div class="sig-box">${renderSigBox(ttdMgrPeminjam, 'TTD Mgr Lab Peminjam', appMgrPeminjam.status === 'approved' || mgrPeminjamSkip, mgrPeminjamSkip ? 'Sama dengan Mgr. Lab Pemilik' : 'Disetujui di sistem')}</div>
-        <div class="sig-meta">Nama: <strong>${esc(appMgrPeminjam.nama || '')}</strong></div>
-        <div class="sig-meta">Tgl: ${esc(tglOrKosong(appMgrPeminjam.tanggal))}</div>
+        <div class="sig-box">${renderSigBox(ttdMgrPeminjam, 'TTD Mgr Lab Peminjam', mgrPeminjamApproved, 'Disetujui di sistem')}</div>
+        <div class="sig-meta">Nama: <strong>${esc(mgrPeminjamNama)}</strong></div>
+        <div class="sig-meta">Tgl: ${esc(tglOrKosong(mgrPeminjamTanggal))}</div>
       </td>
       <td class="sig-cell-record">
         ${renderNameTimeCell(appPengelola.nama || '', appPengelola.tanggal)}
