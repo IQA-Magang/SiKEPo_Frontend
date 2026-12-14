@@ -975,7 +975,6 @@ const STATUS_BELUM_DISERAHKAN = [
   "MENUNGGU_MANAGER_LAB",
   "MENUNGGU_SERAH_TERIMA",
   "DISETUJUI",
-  "SIAP_DISERAHKAN",
 ];
 
 function lewatTanggalBelumDiserahkan(loan) {
@@ -983,14 +982,12 @@ function lewatTanggalBelumDiserahkan(loan) {
   return String(loan.rencana_tanggal_kembali).slice(0, 10) < tanggalHariIni();
 }
 
-// Serah terima keluar dianggap selesai bila Pengelola dan Peminjam sama-sama sudah
-// menandatangani. Sebelum itu, surat peminjaman belum boleh dicetak (daftar, detail,
-// maupun form serah terima).
+// Serah terima keluar dianggap selesai bila status sudah SEDANG_DIPINJAM / DIKEMBALIKAN
+// atau serah_terima_keluar.tanggal_diterima sudah tercatat. Sebelum itu, surat belum boleh dicetak.
 function serahTerimaSelesai(loan) {
-  const st = loan?.serah_terima_keluar;
   return (
     ["SEDANG_DIPINJAM", "DIKEMBALIKAN"].includes(loan?.status) ||
-    Boolean(st?.ttd_pengelola && st?.ttd_peminjam)
+    Boolean(loan?.serah_terima_keluar?.tanggal_diterima)
   );
 }
 
@@ -1035,12 +1032,6 @@ const STATUS_META = {
     badgeClass: "badge-warning",
     color: "#ea580c",
     bg: "#fff7ed",
-  },
-  SIAP_DISERAHKAN: {
-    label: "Siap Diserahkan (Menunggu TTD Peminjam)",
-    badgeClass: "badge-info",
-    color: "#0284c7",
-    bg: "#e0f2fe",
   },
   SEDANG_DIPINJAM: {
     label: "Sedang Dipinjam",
@@ -1157,10 +1148,6 @@ export default function LoanApproval({ onNavigate }) {
     })),
   );
   const [checkoutNote, setCheckoutNote] = useState("");
-  const [checkoutSigPengelola, setCheckoutSigPengelola] = useState("");
-  const [checkoutSigPeminjam, setCheckoutSigPeminjam] = useState("");
-  // Step serah terima fisik (Tahap 4): 'pengelola' (Langkah 4A: Lampiran A) | 'peminjam' (Langkah 4B: Konfirmasi Terima)
-  const [checkoutStep, setCheckoutStep] = useState("pengelola");
 
   // Form State untuk Pengembalian (Kolom Kembali & Bagian D F/010)
   const [returnChecks, setReturnChecks] = useState(
@@ -1200,7 +1187,6 @@ export default function LoanApproval({ onNavigate }) {
   const checkoutModalRef = useRef(null);
   const checkoutPengelolaRef = useRef(null);
   const checkoutBottomRef = useRef(null);
-  const checkoutSigRef = useRef(null);
   const returnModalRef = useRef(null);
   const returnFormRef = useRef(null);
   const returnBottomRef = useRef(null);
@@ -1223,21 +1209,14 @@ export default function LoanApproval({ onNavigate }) {
   useEffect(() => {
     if (selectedLoan && modalMode === "checkout") {
       const timer = setTimeout(() => {
-        if (checkoutStep === "peminjam") {
-          checkoutSigRef.current?.scrollIntoView({
-            behavior: "smooth",
-            block: "start",
-          });
-        } else {
-          checkoutPengelolaRef.current?.scrollIntoView({
-            behavior: "smooth",
-            block: "start",
-          });
-        }
+        checkoutPengelolaRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
       }, 150);
       return () => clearTimeout(timer);
     }
-  }, [selectedLoan, modalMode, checkoutStep]);
+  }, [selectedLoan, modalMode]);
 
   useEffect(() => {
     if (selectedLoan && modalMode === "return") {
@@ -1330,21 +1309,12 @@ export default function LoanApproval({ onNavigate }) {
     } = getLoanUserRelationship(loan);
 
     // Alur Serah Terima:
-    // 4A: Disetujui Manager Lab (status: DISETUJUI / MENUNGGU_SERAH_TERIMA) -> Pengelola memeriksa fisik & isi Lampiran A
-    // 4B: Pengelola selesai isi checklist (status: SIAP_DISERAHKAN) -> Peminjam periksa checklist & bubuhkan TTD terima
+    // Disetujui Manager Lab (status: DISETUJUI / MENUNGGU_SERAH_TERIMA) -> Pengelola memeriksa fisik & isi checklist (langsung SEDANG_DIPINJAM bila semua S)
     const isStageApprovedPengelola =
       loan.status === "DISETUJUI" || loan.status === "MENUNGGU_SERAH_TERIMA";
-    const isStageReadyPeminjam = loan.status === "SIAP_DISERAHKAN";
 
     // 1. Filter: PEMINJAM
     if (roleFilter === "peminjam") {
-      if (isStageReadyPeminjam && (isPeminjam || isAdmin)) {
-        return {
-          canHandover: true,
-          step: "peminjam",
-          label: "Konfirmasi Terima & TTD Peminjam",
-        };
-      }
       return null;
     }
 
@@ -1441,20 +1411,12 @@ export default function LoanApproval({ onNavigate }) {
         label: "Pengesahan Perpanjangan: Review Pengelola",
       };
     }
-    // Tahap 4A: Pengelola memeriksa & mengisi Lampiran A
+    // Serah terima keluar: Pengelola memeriksa & mengisi checklist
     if (isStageApprovedPengelola && (isPengelola || isAdmin)) {
       return {
         canHandover: true,
         step: "pengelola",
         label: "Pengisian Pemeriksaan Kondisi",
-      };
-    }
-    // Tahap 4B: Peminjam konfirmasi penerimaan & TTD
-    if (isStageReadyPeminjam && (isPeminjam || isAdmin)) {
-      return {
-        canHandover: true,
-        step: "peminjam",
-        label: "Konfirmasi Terima & TTD Peminjam",
       };
     }
     return null;
@@ -1848,21 +1810,7 @@ export default function LoanApproval({ onNavigate }) {
       markNotificationsAsReadByRef({ ticketCode });
     }
 
-    const pending = getPendingActionForUser(loan);
-    const step =
-      pending?.step ||
-      (loan.status === "SIAP_DISERAHKAN" ? "peminjam" : "pengelola");
-    setCheckoutStep(step);
-
     setCheckoutNote(loan.serah_terima_keluar?.catatan || "");
-    // Pengelola tidak bertanda tangan saat serah terima keluar (keputusan 11 Des 2026);
-    // nilai ini hanya menampilkan ttd pada data lama.
-    setCheckoutSigPengelola(loan.serah_terima_keluar?.ttd_pengelola || "");
-    setCheckoutSigPeminjam(
-      loan.serah_terima_keluar?.ttd_peminjam ||
-      (step === "peminjam" ? userSavedSig : "") ||
-      "",
-    );
 
     const kelengkapanList =
       loan.kelengkapan_dibawa ||
@@ -1913,9 +1861,6 @@ export default function LoanApproval({ onNavigate }) {
             "";
           if (detail.serah_terima_keluar) {
             setCheckoutNote(detail.serah_terima_keluar.catatan || "");
-            if (detail.serah_terima_keluar.ttd_pengelola) {
-              setCheckoutSigPengelola(detail.serah_terima_keluar.ttd_pengelola);
-            }
             if (
               detail.serah_terima_keluar.lampiran_a &&
               detail.serah_terima_keluar.lampiran_a.length > 0
@@ -2443,124 +2388,76 @@ export default function LoanApproval({ onNavigate }) {
     }
   }
 
-  // Submit Serah Terima Keluar Fisik (Tahap 4: F/010)
+  // Submit Serah Terima Keluar Fisik (Tahap 4: F/010 — selesai di Pengelola, tanpa TTD)
   async function handleSubmitCheckout(e) {
     e.preventDefault();
     if (!selectedLoan) return;
 
-    if (checkoutStep === "pengelola") {
-      // 1. Semua 5 butir wajib terisi statusnya (S atau TS)
-      const butirKirim = lengkapiButirBackend(checkoutChecks);
-      if (
-        butirKirim.length !== JUMLAH_BUTIR ||
-        butirKirim.some((i) => !i.status)
-      ) {
+    // 1. Semua 5 butir wajib terisi statusnya (S atau TS)
+    const butirKirim = lengkapiButirBackend(checkoutChecks);
+    if (
+      butirKirim.length !== JUMLAH_BUTIR ||
+      butirKirim.some((i) => !i.status)
+    ) {
+      toastError(
+        "Semua 5 butir pemeriksaan lembar serah terima (F/010) wajib diisi statusnya.",
+      );
+      return;
+    }
+
+    // 2. Butir TS wajib diisi penjelasannya pada kolom keterangan
+    const adaItemTS = butirKirim.some((i) => i.status === "TS");
+    if (adaItemTS) {
+      const itemTSKosong = butirKirim.some(
+        (i) => i.status === "TS" && !i.keterangan?.trim(),
+      );
+      if (itemTSKosong) {
         toastError(
-          "Semua 5 butir pemeriksaan lembar serah terima (F/010) wajib diisi statusnya.",
+          "Semua butir Tidak Sesuai (TS) wajib diisi penjelasannya pada kolom keterangan.",
         );
         return;
       }
+    }
 
-      // 2. Butir TS wajib diisi penjelasannya pada kolom keterangan
-      const adaItemTS = butirKirim.some((i) => i.status === "TS");
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        lampiran_a: butirKirim.map((it) => ({
+          status: it.status,
+          keterangan: it.keterangan ? it.keterangan.trim() : "",
+        })),
+        catatan: checkoutNote ? checkoutNote.trim() : "",
+      };
+
+      const res = await peminjamanApi.serahTerima(selectedLoan.id, payload);
+      if (res?.success === false) {
+        throw new Error(
+          res.message || "Gagal menyimpan checklist serah terima",
+        );
+      }
+
+      markNotificationsAsReadByRef({ ticketCode: selectedLoan.kode });
+      setSelectedLoan(null);
+      await fetchLoans();
+
       if (adaItemTS) {
-        const itemTSKosong = butirKirim.some(
-          (i) => i.status === "TS" && !i.keterangan?.trim(),
-        );
-        if (itemTSKosong) {
-          toastError(
-            "Semua butir Tidak Sesuai (TS) wajib diisi penjelasannya pada kolom keterangan.",
-          );
-          return;
-        }
-      }
-
-      setIsSubmitting(true);
-      try {
-        const payload = {
-          lampiran_a: butirKirim.map((it) => ({
-            status: it.status,
-            keterangan: it.keterangan ? it.keterangan.trim() : "",
-          })),
-          catatan: checkoutNote ? checkoutNote.trim() : "",
-          // Pemeriksaan kondisi oleh Pengelola tanpa tanda tangan.
-          ttd: "",
-        };
-
-        const res = await peminjamanApi.serahTerima(selectedLoan.id, payload);
-        if (res?.success === false) {
-          throw new Error(
-            res.message || "Gagal menyimpan checklist serah terima",
-          );
-        }
-
-        markNotificationsAsReadByRef({ ticketCode: selectedLoan.kode });
-        setSelectedLoan(null);
-        await fetchLoans();
-
-        if (adaItemTS) {
-          toastError(
-            `Serah terima dibatalkan karena terdapat butir TS. Tiket ${selectedLoan.kode || selectedLoan.id} ditutup dan status alat dialihkan menjadi DO NOT USE.`,
-          );
-        } else {
-          success(
-            `Pemeriksaan serah terima keluar berhasil disahkan! Tiket ${selectedLoan.kode || selectedLoan.id} kini berstatus SIAP_DISERAHKAN dan menunggu konfirmasi dari Peminjam.`,
-          );
-        }
-      } catch (err) {
-        toastError(err.message || "Gagal memproses serah terima keluar");
-        if (err.status === 409) {
-          setSelectedLoan(null);
-          await fetchLoans();
-        }
-      } finally {
-        setIsSubmitting(false);
-      }
-    } else {
-      // checkoutStep === 'peminjam' (TTD wajib diisi)
-      if (
-        !checkoutSigPeminjam ||
-        !checkoutSigPeminjam.trim() ||
-        checkoutSigPeminjam === FALLBACK_EMPTY_PNG
-      ) {
         toastError(
-          "Tanda tangan peminjam wajib dibubuhkan sebelum mengonfirmasi penerimaan peralatan.",
+          res?.message ||
+            "Checklist berisi butir TS. Peminjaman dibatalkan, peralatan Do Not Use dan masuk peninjauan.",
         );
-        return;
+      } else {
+        success(
+          res?.message || "Serah terima selesai. Peralatan berstatus Dipinjam.",
+        );
       }
-
-      setIsSubmitting(true);
-      try {
-        const payload = {
-          ttd: checkoutSigPeminjam.trim(),
-        };
-
-        const res = await peminjamanApi.konfirmasiTerima(
-          selectedLoan.id,
-          payload,
-        );
-        if (res?.success === false) {
-          throw new Error(
-            res.message || "Gagal mengonfirmasi penerimaan peralatan",
-          );
-        }
-
-        markNotificationsAsReadByRef({ ticketCode: selectedLoan.kode });
+    } catch (err) {
+      toastError(err.message || "Gagal memproses serah terima keluar");
+      if (err.status === 409) {
         setSelectedLoan(null);
         await fetchLoans();
-
-        success(
-          `Penerimaan peralatan berhasil dikonfirmasi! Tiket ${selectedLoan.kode || selectedLoan.id} kini resmi berstatus SEDANG_DIPINJAM dan status alat menjadi Dipinjam.`,
-        );
-      } catch (err) {
-        toastError(err.message || "Gagal mengonfirmasi penerimaan peralatan");
-        if (err.status === 409) {
-          setSelectedLoan(null);
-          await fetchLoans();
-        }
-      } finally {
-        setIsSubmitting(false);
       }
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
@@ -2616,14 +2513,6 @@ export default function LoanApproval({ onNavigate }) {
           ? lokasiKejadian.trim() || selectedLoan.lokasi_penggunaan || ""
           : "",
         catatan: returnCatatan ? returnCatatan.trim() : "",
-        ttd_pengelola:
-          selectedLoan.serah_terima_keluar?.ttd_pengelola ||
-          selectedLoan.approval_pengelola?.ttd ||
-          "",
-        ttd_peminjam:
-          selectedLoan.serah_terima_keluar?.ttd_peminjam ||
-          selectedLoan.peminjam?.ttd ||
-          "",
       };
 
       const res = await peminjamanApi.pengembalian(selectedLoan.id, payload);
@@ -3417,7 +3306,7 @@ export default function LoanApproval({ onNavigate }) {
                           {isReadyForHandover ? (
                             <button
                               type="button"
-                              className={`btn ${pendingAction?.step === "peminjam" ? "btn-success" : "btn-primary"} btn-sm`}
+                              className="btn btn-primary btn-sm"
                               onClick={() => handleOpenCheckout(loan)}
                               style={{
                                 display: "inline-flex",
@@ -3431,24 +3320,9 @@ export default function LoanApproval({ onNavigate }) {
                                 boxSizing: "border-box",
                                 fontWeight: 600,
                                 boxShadow: "0 1px 2px rgba(0, 0, 0, 0.08)",
-                                ...(pendingAction?.step === "peminjam"
-                                  ? {
-                                      background: "#16a34a",
-                                      borderColor: "#15803d",
-                                      color: "#ffffff",
-                                    }
-                                  : {}),
                               }}
                             >
-                              {pendingAction?.step === "peminjam" ? (
-                                <>
-                                  <CheckCircle2 size={12} /> Konfirmasi & TTD
-                                </>
-                              ) : (
-                                <>
-                                  <Package size={12} /> Serah Terima
-                                </>
-                              )}
+                              <Package size={12} /> Serah Terima
                             </button>
                           ) : isWaitingForReview ? (
                             <button
@@ -4965,74 +4839,6 @@ export default function LoanApproval({ onNavigate }) {
                         )}
                       </div>
                     )}
-
-                  {/* JIKA STATUS SUDAH DIPERIKSA PENGELOLA & MENUNGGU KONFIRMASI PEMINJAM */}
-                  {selectedLoan.status === "SIAP_DISERAHKAN" && (
-                    <div
-                      className="alert alert-info"
-                      style={{
-                        padding: "var(--sp-4)",
-                        marginBottom: "var(--sp-5)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        flexWrap: "wrap",
-                        gap: 12,
-                        background: "#f0f9ff",
-                        border: "1.5px solid #bae6fd",
-                        borderRadius: "var(--radius-md, 8px)",
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 10,
-                        }}
-                      >
-                        <CheckCircle2
-                          size={24}
-                          style={{ color: "#0284c7", flexShrink: 0 }}
-                        />
-                        <div>
-                          <div
-                            style={{
-                              fontWeight: "bold",
-                              color: "#0369a1",
-                              fontSize: "13px",
-                            }}
-                          >
-                            Checklist Pemeriksaan Kondisi Telah Diisi Pengelola!
-                          </div>
-                          <div style={{ fontSize: "12px", color: "#0284c7" }}>
-                            {getPendingActionForUser(selectedLoan)?.canHandover
-                              ? "Pengelola telah memeriksa dan menandatangani checklist Pemeriksaan Kondisi. Silakan konfirmasi penerimaan dan bubuhkan tanda tangan Anda."
-                              : "Pemeriksaan fisik telah selesai dilakukan oleh Pengelola. Menunggu Peminjam melakukan konfirmasi dan tanda tangan digital."}
-                          </div>
-                        </div>
-                      </div>
-                      {getPendingActionForUser(selectedLoan)?.canHandover && (
-                        <button
-                          type="button"
-                          className="btn btn-success btn-sm"
-                          onClick={() => handleOpenCheckout(selectedLoan)}
-                          style={{
-                            background: "#16a34a",
-                            borderColor: "#15803d",
-                            color: "#ffffff",
-                            fontWeight: 600,
-                            fontSize: "12px",
-                            padding: "6px 14px",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 6,
-                          }}
-                        >
-                          <CheckCircle2 size={14} /> Konfirmasi Terima & TTD
-                        </button>
-                      )}
-                    </div>
-                  )}
 
                   {/* JIKA SUDAH DISERAHKAN (F/010 KELUAR) */}
                   {selectedLoan.serah_terima_keluar && (
@@ -6943,26 +6749,18 @@ export default function LoanApproval({ onNavigate }) {
               <div className="modal-header">
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <Package
-                      size={20}
-                      style={{
-                        color:
-                          checkoutStep === "peminjam" ? "#0284c7" : "#ea580c",
-                      }}
-                    />
+                    <Package size={20} style={{ color: "#ea580c" }} />
                     <h2 className="modal-title">
-                      {checkoutStep === "peminjam"
-                        ? "Konfirmasi Penerimaan Peralatan & TTD — Peminjam"
-                        : "Pemeriksaan Serah Terima Fisik Keluar — Pengelola"}
+                      Pemeriksaan Serah Terima Fisik Keluar — Pengelola
                     </h2>
                   </div>
                   <p
                     className="page-subtitle"
                     style={{ margin: "4px 0 0", fontSize: "var(--text-xs)" }}
                   >
-                    {checkoutStep === "peminjam"
-                      ? `Tiket ${selectedLoan.kode || selectedLoan.id} — Periksa hasil kelayakan fisik 5 butir dari Pengelola dan bubuhkan tanda tangan tanda terima`
-                      : `Tiket ${selectedLoan.kode || selectedLoan.id} — Pemeriksaan fisik 5 butir kelayakan alat oleh Pengelola sebelum diserahkan ke Peminjam`}
+                    Tiket {selectedLoan.kode || selectedLoan.id} — Pemeriksaan
+                    fisik 5 butir kelayakan alat oleh Pengelola sebelum
+                    diserahkan ke Peminjam
                   </p>
                 </div>
 
@@ -6975,78 +6773,6 @@ export default function LoanApproval({ onNavigate }) {
                   <X size={18} />
                 </button>
               </div>
-
-            {/* Stepper Progres Serah Terima 2 Langkah */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 12,
-                padding: "10px var(--sp-6)",
-                background: "#f8fafc",
-                borderBottom: "1px solid #e2e8f0",
-                fontSize: "12px",
-                flexWrap: "wrap",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontWeight: checkoutStep === "pengelola" ? 700 : 500,
-                  color: checkoutStep === "pengelola" ? "#ea580c" : "#16a34a",
-                }}
-              >
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: 20,
-                    height: 20,
-                    borderRadius: "50%",
-                    background:
-                      checkoutStep === "pengelola" ? "#ea580c" : "#16a34a",
-                    color: "#ffffff",
-                    fontSize: "11px",
-                    fontWeight: 700,
-                  }}
-                >
-                  {checkoutStep === "peminjam" ? "✓" : "1"}
-                </span>
-                <span>Pengisian Pemeriksaan Kondisi & TTD (Pengelola)</span>
-              </div>
-              <span style={{ color: "#94a3b8" }}>➔</span>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontWeight: checkoutStep === "peminjam" ? 700 : 500,
-                  color: checkoutStep === "peminjam" ? "#0284c7" : "#94a3b8",
-                }}
-              >
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: 20,
-                    height: 20,
-                    borderRadius: "50%",
-                    background:
-                      checkoutStep === "peminjam" ? "#0284c7" : "#e2e8f0",
-                    color: checkoutStep === "peminjam" ? "#ffffff" : "#64748b",
-                    fontSize: "11px",
-                    fontWeight: 700,
-                  }}
-                >
-                  2
-                </span>
-                <span>Konfirmasi Terima & TTD (Peminjam)</span>
-              </div>
-            </div>
 
             {/* Modal Body */}
             <form
@@ -7179,9 +6905,7 @@ export default function LoanApproval({ onNavigate }) {
                     style={{ display: "flex", alignItems: "center", gap: 8 }}
                   >
                     <div style={{ fontSize: "11px", color: "#64748b" }}>
-                      {checkoutStep === "pengelola"
-                        ? "S = Sesuai | TS = Tidak Sesuai"
-                        : "Status Terverifikasi Pengelola"}
+                      S = Sesuai | TS = Tidak Sesuai
                     </div>
                   </div>
                 </div>
@@ -7223,7 +6947,7 @@ export default function LoanApproval({ onNavigate }) {
                         <th
                           style={{
                             padding: "8px 10px",
-                            width: checkoutStep === "peminjam" ? 140 : 155,
+                            width: 155,
                             textAlign: "center",
                             borderRight: "1px solid #cbd5e1",
                             whiteSpace: "nowrap",
@@ -7304,151 +7028,102 @@ export default function LoanApproval({ onNavigate }) {
                                 borderRight: "1px solid #cbd5e1",
                               }}
                             >
-                              {checkoutStep === "pengelola" ? (
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    gap: 6,
-                                    justifyContent: "center",
-                                    alignItems: "center",
-                                  }}
-                                >
-                                  <label
-                                    style={{
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: 2,
-                                      cursor: "pointer",
-                                      fontWeight: isS ? 700 : 400,
-                                      color: isS ? "#16a34a" : "#64748b",
-                                      fontSize: "11px",
-                                    }}
-                                  >
-                                    <input
-                                      type="radio"
-                                      name={`checkout_${idx}`}
-                                      value="S"
-                                      checked={isS}
-                                      onChange={() => {
-                                        const updated = [...checkoutChecks];
-                                        updated[idx] = {
-                                          ...updated[idx],
-                                          status: "S",
-                                        };
-                                        setCheckoutChecks(updated);
-                                      }}
-                                      style={{ accentColor: "#16a34a" }}
-                                    />
-                                    S
-                                  </label>
-                                  <label
-                                    style={{
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: 2,
-                                      cursor: "pointer",
-                                      fontWeight: isTS ? 700 : 400,
-                                      color: isTS ? "#dc2626" : "#64748b",
-                                      fontSize: "11px",
-                                    }}
-                                  >
-                                    <input
-                                      type="radio"
-                                      name={`checkout_${idx}`}
-                                      value="TS"
-                                      checked={isTS}
-                                      onChange={() => {
-                                        const updated = [...checkoutChecks];
-                                        updated[idx] = {
-                                          ...updated[idx],
-                                          status: "TS",
-                                        };
-                                        setCheckoutChecks(updated);
-                                      }}
-                                      style={{ accentColor: "#dc2626" }}
-                                    />
-                                    TS
-                                  </label>
-                                </div>
-                              ) : isTS ? (
-                                <span
+                              <div
+                                style={{
+                                  display: "flex",
+                                  gap: 6,
+                                  justifyContent: "center",
+                                  alignItems: "center",
+                                }}
+                              >
+                                <label
                                   style={{
                                     display: "inline-flex",
                                     alignItems: "center",
-                                    gap: 4,
-                                    padding: "2px 8px",
-                                    borderRadius: 4,
+                                    gap: 2,
+                                    cursor: "pointer",
+                                    fontWeight: isS ? 700 : 400,
+                                    color: isS ? "#16a34a" : "#64748b",
                                     fontSize: "11px",
-                                    fontWeight: 600,
-                                    background: "#fef2f2",
-                                    color: "#dc2626",
-                                    border: "1px solid #fecaca",
                                   }}
                                 >
-                                  <AlertOctagon size={12} /> TS (Tidak Sesuai)
-                                </span>
-                              ) : (
-                                <span
+                                  <input
+                                    type="radio"
+                                    name={`checkout_${idx}`}
+                                    value="S"
+                                    checked={isS}
+                                    onChange={() => {
+                                      const updated = [...checkoutChecks];
+                                      updated[idx] = {
+                                        ...updated[idx],
+                                        status: "S",
+                                      };
+                                      setCheckoutChecks(updated);
+                                    }}
+                                    style={{ accentColor: "#16a34a" }}
+                                  />
+                                  S
+                                </label>
+                                <label
                                   style={{
                                     display: "inline-flex",
                                     alignItems: "center",
-                                    gap: 4,
-                                    padding: "2px 8px",
-                                    borderRadius: 4,
+                                    gap: 2,
+                                    cursor: "pointer",
+                                    fontWeight: isTS ? 700 : 400,
+                                    color: isTS ? "#dc2626" : "#64748b",
                                     fontSize: "11px",
-                                    fontWeight: 600,
-                                    background: "#f0fdf4",
-                                    color: "#166534",
-                                    border: "1px solid #bbf7d0",
                                   }}
                                 >
-                                  <CheckCircle2 size={12} /> S (Sesuai)
-                                </span>
-                              )}
+                                  <input
+                                    type="radio"
+                                    name={`checkout_${idx}`}
+                                    value="TS"
+                                    checked={isTS}
+                                    onChange={() => {
+                                      const updated = [...checkoutChecks];
+                                      updated[idx] = {
+                                        ...updated[idx],
+                                        status: "TS",
+                                      };
+                                      setCheckoutChecks(updated);
+                                    }}
+                                    style={{ accentColor: "#dc2626" }}
+                                  />
+                                  TS
+                                </label>
+                              </div>
                             </td>
                             <td style={{ padding: "4px 8px" }}>
-                              {checkoutStep === "pengelola" ? (
-                                <input
-                                  type="text"
-                                  value={item.keterangan}
-                                  onChange={(e) => {
-                                    const updated = [...checkoutChecks];
-                                    updated[idx] = {
-                                      ...updated[idx],
-                                      keterangan: e.target.value,
-                                    };
-                                    setCheckoutChecks(updated);
-                                  }}
-                                  placeholder={
-                                    isTS
-                                      ? "Wajib jelaskan ketidaksesuaian..."
-                                      : "Catatan opsional..."
-                                  }
-                                  required={isTS}
-                                  style={{
-                                    width: "100%",
-                                    border: isTS
-                                      ? "1.5px solid #f87171"
-                                      : "1px solid #cbd5e1",
-                                    borderRadius: 4,
-                                    padding: "4px 8px",
-                                    fontSize: "11px",
-                                    background: isTS ? "#fff1f2" : "#ffffff",
-                                    outline: "none",
-                                  }}
-                                />
-                              ) : (
-                                <span
-                                  style={{
-                                    fontSize: "11px",
-                                    color: item.keterangan
-                                      ? "#334155"
-                                      : "#94a3b8",
-                                  }}
-                                >
-                                  {item.keterangan || "-"}
-                                </span>
-                              )}
+                              <input
+                                type="text"
+                                value={item.keterangan}
+                                onChange={(e) => {
+                                  const updated = [...checkoutChecks];
+                                  updated[idx] = {
+                                    ...updated[idx],
+                                    keterangan: e.target.value,
+                                  };
+                                  setCheckoutChecks(updated);
+                                }}
+                                placeholder={
+                                  isTS
+                                    ? "Wajib jelaskan ketidaksesuaian..."
+                                    : "Catatan opsional..."
+                                }
+                                required={isTS}
+                                style={{
+                                  width: "100%",
+                                  border: isTS
+                                    ? "1.5px solid #f87171"
+                                    : "1px solid #cbd5e1",
+                                  borderRadius: 4,
+                                  padding: "4px 8px",
+                                  fontSize: "11px",
+                                  background: isTS ? "#fff1f2" : "#ffffff",
+                                  outline: "none",
+                                }}
+                              />
                             </td>
                           </tr>
                         );
@@ -7457,38 +7132,6 @@ export default function LoanApproval({ onNavigate }) {
                   </table>
                 </div>
               </div>
-
-              {/* Khusus Langkah 4B (Peminjam): Banner Informasi */}
-              {checkoutStep === "peminjam" && (
-                <div
-                  style={{
-                    padding: "10px 14px",
-                    background: "#eff6ff",
-                    border: "1.5px solid #93c5fd",
-                    borderRadius: "8px",
-                    marginBottom: "var(--sp-2)",
-                    fontSize: "12px",
-                    color: "#1e40af",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                  }}
-                >
-                  <ShieldCheck
-                    size={20}
-                    style={{ color: "#2563eb", flexShrink: 0 }}
-                  />
-                  <div>
-                    <strong>Pemeriksaan Fisik Pengelola Selesai:</strong>{" "}
-                    Pengelola Peralatan (
-                    {selectedLoan.serah_terima_keluar?.pic_petugas ||
-                      "Pengelola Lab"}
-                    ) telah memeriksa 5 butir kelayakan fisik & fungsi alat.
-                    Silakan verifikasi hasil checklist di samping dan bubuhkan
-                    tanda tangan tanda terima Anda.
-                  </div>
-                </div>
-              )}
 
               {/* CRITICAL LOGIC GATE (SESUAI FLOWCHART: "Ada checkbox TS?") */}
               {countTS > 0 ? (
@@ -7525,19 +7168,20 @@ export default function LoanApproval({ onNavigate }) {
                           lineHeight: 1.4,
                         }}
                       >
-                        Sesuai prosedur operasional serah terima peralatan:
+                        Butir TS akan membatalkan peminjaman dan membuat alat{" "}
+                        <strong>Do Not Use</strong>:
                         <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
                           <li>
-                            Peralatan yang menunjukkan kondisi tidak normal{" "}
-                            <strong>TIDAK BOLEH DISERAHKAN</strong>.
+                            Peralatan dengan kondisi tidak sesuai{" "}
+                            <strong>TIDAK BOLEH DISERAHKAN</strong> dan
+                            peminjaman otomatis <strong>DIBATALKAN</strong>.
                           </li>
                           <li>
-                            Peminjaman otomatis <strong>DIBATALKAN</strong>.
-                          </li>
-                          <li>
-                            Status alat akan dialihkan menjadi{" "}
-                            <strong>DO NOT USE</strong> untuk penanganan
-                            peninjauan teknis lebih lanjut.
+                            Status alat dialihkan menjadi{" "}
+                            <strong>Do Not Use</strong>, verifikasi A3 tercatat{" "}
+                            <strong>Ditolak</strong> di Log Verifikasi, dan
+                            kasus <strong>Peninjauan Peralatan</strong> (pemicu
+                            T1) dibuka otomatis.
                           </li>
                         </ul>
                       </div>
@@ -7578,7 +7222,7 @@ export default function LoanApproval({ onNavigate }) {
                       <div>
                         <strong>Pemeriksaan Fisik Memenuhi Syarat:</strong>{" "}
                         {countS} butir Sesuai (S). Kondisi peralatan layak dan
-                        memenuhi standar untuk diserahkan kepada peminjam.
+                        langsung diserahkan kepada peminjam setelah konfirmasi.
                       </div>
                       <div
                         style={{
@@ -7588,7 +7232,7 @@ export default function LoanApproval({ onNavigate }) {
                         }}
                       >
                         {!serahTerimaSelesai(selectedLoan)
-                          ? "Dokumen dapat dicetak setelah Pengelola Peralatan dan Peminjam sama-sama menyelesaikan serah terima."
+                          ? "Dokumen dapat dicetak setelah serah terima selesai dikonfirmasi Pengelola Peralatan."
                           : selectedLoan.is_eksternal
                             ? "Peminjaman Eksternal: Wajib dicetak dan dibawa bersama alat untuk pemeriksaan pos Petugas Pengamanan TTH."
                             : "Peminjaman Internal: Siap dicetak atau diunduh sebagai arsip."}
@@ -7619,14 +7263,8 @@ export default function LoanApproval({ onNavigate }) {
                       }
                       onClick={() =>
                         selectedLoan.is_eksternal
-                          ? exportLoanF005Pdf(selectedLoan, {
-                              checkoutSigPengelola,
-                              checkoutSigPeminjam,
-                            })
-                          : exportLoanF006Pdf(selectedLoan, {
-                              checkoutSigPengelola,
-                              checkoutSigPeminjam,
-                            })
+                          ? exportLoanF005Pdf(selectedLoan)
+                          : exportLoanF006Pdf(selectedLoan)
                       }
                     >
                       <Printer size={14} />{" "}
@@ -7648,12 +7286,7 @@ export default function LoanApproval({ onNavigate }) {
                           height: "32px",
                         }}
                         title="Unduh format dokumen Word (.doc)"
-                        onClick={() =>
-                          exportLoanF006Word(selectedLoan, {
-                            checkoutSigPengelola,
-                            checkoutSigPeminjam,
-                          })
-                        }
+                        onClick={() => exportLoanF006Word(selectedLoan)}
                       >
                         <Download size={13} /> Word
                       </button>
@@ -7663,171 +7296,23 @@ export default function LoanApproval({ onNavigate }) {
                 </div>
               )}
 
-              {/* Catatan Serah Terima & Area Pengesahan */}
+              {/* Catatan Serah Terima */}
               <div ref={checkoutBottomRef} style={{ scrollMarginTop: "16px" }}>
-                {checkoutStep === "pengelola" ? (
-                  <div
-                    className="form-group"
-                    style={{ marginBottom: "var(--sp-4)" }}
-                  >
-                    <label className="form-label" style={{ fontWeight: 600 }}>
-                      Catatan Serah Terima Keluar (Pengelola):
-                    </label>
-                    <textarea
-                      className="form-textarea"
-                      rows={2}
-                      value={checkoutNote}
-                      onChange={(e) => setCheckoutNote(e.target.value)}
-                      placeholder="Tambahkan catatan nomor koper, segel khusus, atau arahan keselamatan transportasi..."
-                    />
-                  </div>
-                ) : (
-                  <div
-                    style={{
-                      padding: "10px 14px",
-                      background: "#f8fafc",
-                      border: "1px solid #cbd5e1",
-                      borderRadius: "8px",
-                      marginBottom: "var(--sp-4)",
-                      fontSize: "12px",
-                      color: "#334155",
-                    }}
-                  >
-                    <strong style={{ color: "#0f172a" }}>
-                      Catatan dari Pengelola Peralatan:
-                    </strong>
-                    <div
-                      style={{
-                        marginTop: 4,
-                        color: "#475569",
-                        fontStyle: checkoutNote ? "normal" : "italic",
-                      }}
-                    >
-                      {checkoutNote ||
-                        selectedLoan.serah_terima_keluar?.catatan ||
-                        "Tidak ada catatan tambahan dari pengelola."}
-                    </div>
-                  </div>
-                )}
-
-                {/* Area Tanda Tangan Digital */}
-                {checkoutStep === "pengelola" ? null : (
-                  /* Langkah 4B (Peminjam): Tampilkan Status TTD Pengelola + Signature Pad Peminjam */
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: "var(--sp-4)",
-                      marginBottom: "var(--sp-4)",
-                    }}
-                  >
-                    {/* Kolom 1: Status Pengesahan Pengelola */}
-                    <div
-                      style={{
-                        padding: "12px",
-                        background: "#f0fdf4",
-                        border: "1.5px solid #86efac",
-                        borderRadius: "8px",
-                        display: "flex",
-                        flexDirection: "column",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <div>
-                        <div
-                          style={{
-                            fontSize: "11px",
-                            fontWeight: 600,
-                            color: "#166534",
-                            textTransform: "uppercase",
-                            letterSpacing: "0.5px",
-                          }}
-                        >
-                          1. Pemeriksaan Pengelola Peralatan (Selesai)
-                        </div>
-                        <div
-                          style={{
-                            fontSize: "13px",
-                            fontWeight: 700,
-                            color: "#0f172a",
-                            marginTop: 4,
-                          }}
-                        >
-                          {selectedLoan.serah_terima_keluar?.pic_petugas ||
-                            selectedLoan.approval_pengelola?.nama ||
-                            "Pengelola Lab"}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: "11px",
-                            color: "#475569",
-                            marginTop: 2,
-                          }}
-                        >
-                          Status: Telah memeriksa kondisi alat (Pemeriksaan Kondisi)
-                        </div>
-                      </div>
-
-                      <div
-                        style={{
-                          marginTop: 10,
-                          minHeight: 65,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          background: "#ffffff",
-                          borderRadius: 6,
-                          border: "1px dashed #86efac",
-                          padding: 6,
-                        }}
-                      >
-                        {checkoutSigPengelola ||
-                          selectedLoan.serah_terima_keluar?.ttd_pengelola ? (
-                          <img
-                            src={
-                              checkoutSigPengelola ||
-                              selectedLoan.serah_terima_keluar?.ttd_pengelola
-                            }
-                            alt="TTD Pengelola"
-                            style={{
-                              maxHeight: 55,
-                              maxWidth: "100%",
-                              objectFit: "contain",
-                            }}
-                          />
-                        ) : (
-                          <span
-                            style={{
-                              fontSize: "11px",
-                              color: "#16a34a",
-                              fontWeight: 600,
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 4,
-                            }}
-                          >
-                            <CheckCircle2 size={14} /> Terverifikasi Secara
-                            Digital
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Kolom 2: Tanda Tangan Peminjam (Penerima) */}
-                    <div ref={checkoutSigRef}>
-                      <DigitalSignaturePad
-                        value={checkoutSigPeminjam}
-                        onChange={setCheckoutSigPeminjam}
-                        label="2. Tanda Tangan Peminjam (Penerima Peralatan - Wajib)"
-                        required={true}
-                        helperText="Wajib: Tanda tangan digital untuk mengonfirmasi penerimaan fisik peralatan"
-                        savedSignature={userSavedSig}
-                        onRestore={() => setCheckoutSigPeminjam(userSavedSig)}
-                        onForgetSaved={handleForgetSavedSig}
-                      />
-                    </div>
-                  </div>
-                )}
+                <div
+                  className="form-group"
+                  style={{ marginBottom: "var(--sp-4)" }}
+                >
+                  <label className="form-label" style={{ fontWeight: 600 }}>
+                    Catatan Serah Terima Keluar (Pengelola):
+                  </label>
+                  <textarea
+                    className="form-textarea"
+                    rows={2}
+                    value={checkoutNote}
+                    onChange={(e) => setCheckoutNote(e.target.value)}
+                    placeholder="Tambahkan catatan nomor koper, segel khusus, atau arahan keselamatan transportasi..."
+                  />
+                </div>
               </div>
 
               </div>
@@ -7867,62 +7352,40 @@ export default function LoanApproval({ onNavigate }) {
                   Batal
                 </button>
 
-                {checkoutStep === "pengelola" ? (
-                  countTS > 0 ? (
-                    <button
-                      type="submit"
-                      className="btn btn-secondary"
-                      disabled={isSubmitting}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        fontWeight: 600,
-                        color: "#dc2626",
-                        borderColor: "#fca5a5",
-                        padding: "8px 20px",
-                        fontSize: "13px",
-                      }}
-                    >
-                      <AlertOctagon size={16} />
-                      Konfirmasi Serah Terima
-                    </button>
-                  ) : (
-                    <button
-                      type="submit"
-                      className="btn btn-primary"
-                      disabled={isSubmitting}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        fontWeight: 600,
-                        padding: "8px 20px",
-                        fontSize: "13px",
-                      }}
-                    >
-                      <CheckCircle2 size={15} />
-                      Konfirmasi Serah Terima
-                    </button>
-                  )
-                ) : (
+                {countTS > 0 ? (
                   <button
                     type="submit"
-                    className="btn btn-success"
+                    className="btn btn-secondary"
                     disabled={isSubmitting}
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 6,
                       fontWeight: 600,
-                      background: "#16a34a",
-                      borderColor: "#15803d",
-                      color: "#ffffff",
+                      color: "#dc2626",
+                      borderColor: "#fca5a5",
                       padding: "8px 20px",
                       fontSize: "13px",
                     }}
                   >
-                    <CheckCircle2 size={16} />
+                    <AlertOctagon size={16} />
+                    Batalkan & Tandai Do Not Use
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={isSubmitting}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      fontWeight: 600,
+                      padding: "8px 20px",
+                      fontSize: "13px",
+                    }}
+                  >
+                    <CheckCircle2 size={15} />
                     Konfirmasi Serah Terima
                   </button>
                 )}

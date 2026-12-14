@@ -4,7 +4,6 @@ const LOG_STATUS_LABELS = {
   MENUNGGU_MANAGER_LAB: "Menunggu Manager Lab",
   MENUNGGU_SERAH_TERIMA: "Disetujui (Cek Pengelola)",
   DISETUJUI: "Disetujui",
-  SIAP_DISERAHKAN: "Siap Diserahkan",
   SEDANG_DIPINJAM: "Sedang Dipinjam",
   DIKEMBALIKAN: "Dikembalikan",
   DIBATALKAN_TS: "Dibatalkan (Ada TS)",

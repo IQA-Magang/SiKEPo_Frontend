@@ -96,17 +96,49 @@ function renderKondisi(status) {
   return `${renderCheckbox(s === 'S', 'S')}${renderCheckbox(s === 'TS', 'TS')}`;
 }
 
-// Kotak tanda tangan: gambar bila ada, catatan bila tahap sudah tercatat tanpa tanda tangan
+function formatWaktuIndo(dateStr) {
+  if (!dateStr) return '';
+  try {
+    const raw = String(dateStr).trim();
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) return raw;
+    const tgl = d.toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    if (!raw.includes('T') && !raw.includes(':')) return tgl;
+    const jam = d
+      .toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      })
+      .replace('.', ':');
+    return `${tgl}, ${jam} WIB`;
+  } catch {
+    return String(dateStr);
+  }
+}
+
+// Kotak tanda tangan (khusus Manajer Peminjam & Manager Lab)
 function renderSigBox(ttd, alt, sudahTercatat, catatan) {
   if (ttd) return `<img class="sig-img" src="${esc(ttd)}" alt="${esc(alt)}" />`;
   if (sudahTercatat) return `<span class="sig-digital-badge">${esc(catatan)}</span>`;
   return '';
 }
 
-export function buildLoanF006Html(loan, options = {}) {
-  if (!loan) return '';
+// Kotak nama + waktu untuk langkah tanpa tanda tangan (Peminjam & Pengelola)
+function renderNameTimeCell(nama, waktu) {
+  const waktuLabel = formatWaktuIndo(waktu);
+  return `
+    <div class="sig-meta">Nama: <strong>${esc(nama || '')}</strong></div>
+    <div class="sig-meta">Waktu: ${esc(waktuLabel)}</div>
+  `;
+}
 
-  const { checkoutSigPengelola, checkoutSigPeminjam } = options;
+export function buildLoanF006Html(loan) {
+  if (!loan) return '';
 
   const peralatan = loan.peralatan || {};
   const peminjam = loan.peminjam || {};
@@ -153,10 +185,9 @@ export function buildLoanF006Html(loan, options = {}) {
   const kelengkapan = loan.kelengkapan_dibawa || loan.kebutuhan_kelengkapan || loan.kelengkapan || loan.kebutuhan_aksesori || '-';
   const tglJatuhTempo = peralatan.tgl_jatuh_tempo ? formatTanggalIndo(peralatan.tgl_jatuh_tempo) : '-';
 
-  // Bagian C: Persetujuan Peminjaman (3 pihak)
+  // Bagian C: Persetujuan Peminjaman (hanya Manajer Peminjam & Manager Lab yang memakai gambar TTD)
   const labPeminjamLabel = unitPeminjam !== '-' ? unitPeminjam : 'Lab Peminjam';
   const labPemilikLabel = peralatan.lab_pemilik || 'Lab Pemilik';
-  const ttdPeminjamAju = getCleanSignature(peminjam.ttd || null, '1');
   const ttdMgrPeminjam = getCleanSignature(appMgrPeminjam.ttd || null, '2');
   const ttdMgrLab = getCleanSignature(appMgrLab.ttd || null, '4');
   const mgrPeminjamSkip = appMgrPeminjam.status === 'skipped';
@@ -193,16 +224,7 @@ export function buildLoanF006Html(loan, options = {}) {
   const tindakLanjut = serahKembali.tindak_lanjut || '';
 
   const pengelolaNama = serahKeluar.pic_petugas || appPengelola.nama || '';
-  const ttdKeluarPengelola = getCleanSignature(checkoutSigPengelola || serahKeluar.ttd_pengelola || null, '3');
-  const ttdKeluarPeminjam = getCleanSignature(checkoutSigPeminjam || serahKeluar.ttd_peminjam || null, '1');
-  const ttdKembaliPeminjam = getCleanSignature(
-    serahKembali.ttd_peminjam || (sudahKembali ? (serahKeluar.ttd_peminjam || peminjam.ttd || checkoutSigPeminjam || null) : null),
-    '1',
-  );
-  const ttdKembaliPengelola = getCleanSignature(
-    serahKembali.ttd_pengelola || (sudahKembali ? (serahKeluar.ttd_pengelola || appPengelola.ttd || checkoutSigPengelola || null) : null),
-    '3',
-  );
+  const peminjamPenerimaNama = serahKeluar.peminjam_penerima || (serahKeluar.tanggal_diterima ? peminjamNama : '');
 
   const tglOrKosong = (d) => (d ? formatTanggalIndo(d) : '');
 
@@ -229,6 +251,7 @@ export function buildLoanF006Html(loan, options = {}) {
     .sig-img { max-height: 50px; max-width: 130px; display: inline-block; vertical-align: middle; }
     .sig-digital-badge { display: inline-block; font-size: 7pt; line-height: normal; color: #475569; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 2px 5px; border-radius: 3px; vertical-align: middle; }
     .sig-meta { font-size: 8pt; text-align: left; line-height: 1.3; }
+    .sig-cell-record { vertical-align: middle !important; padding: 8px 6px !important; }
     .row-note td { font-size: 8.5pt; }
     .notes { font-size: 7.5pt; line-height: 1.35; margin: 2px 0 6px 2px; }
     .footer-bar { display: flex; justify-content: space-between; font-size: 7.5pt; color: #6b7280; border-top: 1px solid #d1d5db; padding-top: 3px; }
@@ -339,18 +362,20 @@ export function buildLoanF006Html(loan, options = {}) {
     <tr>
       <th>Diajukan,<br><strong>Peminjam</strong></th>
       <th>Mengetahui,<br><strong>Mgr. ${esc(labPeminjamLabel)}</strong></th>
+      <th>Diperiksa,<br><strong>Pengelola Peralatan</strong></th>
       <th>Disetujui,<br><strong>Mgr. ${esc(labPemilikLabel)}</strong></th>
     </tr>
     <tr>
-      <td>
-        <div class="sig-box">${renderSigBox(ttdPeminjamAju, 'TTD Peminjam', Boolean(loan.tanggal_pengajuan), 'Diajukan di sistem')}</div>
-        <div class="sig-meta">Nama: <strong>${esc(peminjamNama)}</strong></div>
-        <div class="sig-meta">Tgl: ${esc(tglOrKosong(loan.tanggal_pengajuan))}</div>
+      <td class="sig-cell-record">
+        ${renderNameTimeCell(peminjamNama, loan.tanggal_pengajuan)}
       </td>
       <td>
         <div class="sig-box">${renderSigBox(ttdMgrPeminjam, 'TTD Mgr Lab Peminjam', appMgrPeminjam.status === 'approved' || mgrPeminjamSkip, mgrPeminjamSkip ? 'Sama dengan Mgr. Lab Pemilik' : 'Disetujui di sistem')}</div>
         <div class="sig-meta">Nama: <strong>${esc(appMgrPeminjam.nama || '')}</strong></div>
         <div class="sig-meta">Tgl: ${esc(tglOrKosong(appMgrPeminjam.tanggal))}</div>
+      </td>
+      <td class="sig-cell-record">
+        ${renderNameTimeCell(appPengelola.nama || '', appPengelola.tanggal)}
       </td>
       <td>
         <div class="sig-box">${renderSigBox(ttdMgrLab, 'TTD Mgr Lab Pemilik', appMgrLab.status === 'approved', 'Disetujui di sistem')}</div>
@@ -399,25 +424,17 @@ export function buildLoanF006Html(loan, options = {}) {
       <th>Diterima dan diperiksa,<br><strong>Pengelola Peralatan</strong></th>
     </tr>
     <tr>
-      <td>
-        <div class="sig-box">${renderSigBox(ttdKeluarPengelola, 'TTD Pengelola saat keluar', Boolean(serahKeluar.tanggal), 'Dicatat di sistem')}</div>
-        <div class="sig-meta">Nama: <strong>${esc(pengelolaNama)}</strong></div>
-        <div class="sig-meta">Tgl: ${esc(tglOrKosong(serahKeluar.tanggal))}</div>
+      <td class="sig-cell-record">
+        ${renderNameTimeCell(pengelolaNama, serahKeluar.tanggal)}
       </td>
-      <td>
-        <div class="sig-box">${renderSigBox(ttdKeluarPeminjam, 'TTD Peminjam saat keluar', Boolean(serahKeluar.tanggal_diterima), 'Dicatat di sistem')}</div>
-        <div class="sig-meta">Nama: <strong>${esc(serahKeluar.peminjam_penerima || (serahKeluar.tanggal_diterima ? peminjamNama : ''))}</strong></div>
-        <div class="sig-meta">Tgl: ${esc(tglOrKosong(serahKeluar.tanggal_diterima))}</div>
+      <td class="sig-cell-record">
+        ${renderNameTimeCell(peminjamPenerimaNama, serahKeluar.tanggal_diterima || serahKeluar.tanggal)}
       </td>
-      <td>
-        <div class="sig-box">${renderSigBox(ttdKembaliPeminjam, 'TTD Peminjam saat kembali', sudahKembali, 'Dicatat di sistem')}</div>
-        <div class="sig-meta">Nama: <strong>${esc(serahKembali.peminjam_penyerah || '')}</strong></div>
-        <div class="sig-meta">Tgl: ${esc(tglOrKosong(serahKembali.tanggal))}</div>
+      <td class="sig-cell-record">
+        ${renderNameTimeCell(sudahKembali ? (serahKembali.peminjam_penyerah || peminjamNama) : '', sudahKembali ? serahKembali.tanggal : '')}
       </td>
-      <td>
-        <div class="sig-box">${renderSigBox(ttdKembaliPengelola, 'TTD Pengelola saat kembali', sudahKembali, 'Dicatat di sistem')}</div>
-        <div class="sig-meta">Nama: <strong>${esc(serahKembali.pic_penerima || '')}</strong></div>
-        <div class="sig-meta">Tgl: ${esc(tglOrKosong(serahKembali.tanggal))}</div>
+      <td class="sig-cell-record">
+        ${renderNameTimeCell(sudahKembali ? (serahKembali.pic_penerima || '') : '', sudahKembali ? serahKembali.tanggal : '')}
       </td>
     </tr>
   </table>
@@ -458,10 +475,8 @@ function buildNomorSuratMembawa(loan, labPemilik) {
  * Membangun HTML cetak Surat Membawa Peralatan (TLKM13/F/005 Versi 01)
  * khusus untuk peminjaman eksternal (penggunaan di luar lingkungan TTH).
  */
-export function buildLoanF005Html(loan, options = {}) {
+export function buildLoanF005Html(loan) {
   if (!loan) return '';
-
-  const { checkoutSigPengelola, checkoutSigPeminjam } = options;
 
   const peralatan = loan.peralatan || {};
   const peminjam = loan.peminjam || {};
@@ -502,9 +517,7 @@ export function buildLoanF005Html(loan, options = {}) {
   const tglJatuhTempo = peralatan.tgl_jatuh_tempo ? formatTanggalIndo(peralatan.tgl_jatuh_tempo) : '-';
 
   const pengelolaNama = serahKeluar.pic_petugas || appPengelola.nama || '';
-  const ttdPeminjam = getCleanSignature(checkoutSigPeminjam || serahKeluar.ttd_peminjam || peminjam.ttd || null, '1');
-  const ttdPengelola = getCleanSignature(checkoutSigPengelola || serahKeluar.ttd_pengelola || appPengelola.ttd || null, '3');
-  const tglOrKosong = (d) => (d ? formatTanggalIndo(d) : '');
+  const peminjamPenerimaNama = serahKeluar.peminjam_penerima || peminjamNama;
 
   const rowsButirKosong = BUTIR_SERAH_TERIMA.map((label, idx) => `<tr>
       <td style="text-align:center;">${idx + 1}.</td>
@@ -537,6 +550,7 @@ export function buildLoanF005Html(loan, options = {}) {
     .sig-img { max-height: 50px; max-width: 130px; display: inline-block; vertical-align: middle; }
     .sig-digital-badge { display: inline-block; font-size: 7pt; line-height: normal; color: #475569; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 2px 5px; border-radius: 3px; vertical-align: middle; }
     .sig-meta { font-size: 8pt; text-align: left; line-height: 1.3; }
+    .sig-cell-record { vertical-align: middle !important; padding: 8px 6px !important; }
     .row-note td { font-size: 8.5pt; }
     .notes { font-size: 7.5pt; line-height: 1.35; margin: 2px 0 6px 2px; }
     .footer-bar { display: flex; justify-content: space-between; font-size: 7.5pt; color: #6b7280; border-top: 1px solid #d1d5db; padding-top: 3px; }
@@ -653,15 +667,11 @@ export function buildLoanF005Html(loan, options = {}) {
       <th>Diterbitkan,<br><strong>Pengelola Peralatan (peminjaman eksternal)</strong></th>
     </tr>
     <tr>
-      <td>
-        <div class="sig-box">${renderSigBox(ttdPeminjam, 'TTD Peminjam', Boolean(serahKeluar.tanggal_diterima || loan.tanggal_pengajuan), 'Dicatat di sistem')}</div>
-        <div class="sig-meta">Nama: <strong>${esc(peminjamNama)}</strong></div>
-        <div class="sig-meta">Tgl: ${esc(tglOrKosong(serahKeluar.tanggal_diterima || loan.tanggal_keluar_aktual || loan.tanggal_pengajuan))}</div>
+      <td class="sig-cell-record">
+        ${renderNameTimeCell(peminjamPenerimaNama, serahKeluar.tanggal_diterima || serahKeluar.tanggal || loan.tanggal_pengajuan)}
       </td>
-      <td>
-        <div class="sig-box">${renderSigBox(ttdPengelola, 'TTD Pengelola Peralatan', Boolean(serahKeluar.tanggal || appPengelola.tanggal), 'Dicatat di sistem')}</div>
-        <div class="sig-meta">Nama: <strong>${esc(pengelolaNama)}</strong></div>
-        <div class="sig-meta">Tgl: ${esc(tglOrKosong(serahKeluar.tanggal || appPengelola.tanggal))}</div>
+      <td class="sig-cell-record">
+        ${renderNameTimeCell(pengelolaNama, serahKeluar.tanggal || appPengelola.tanggal)}
       </td>
     </tr>
   </table>
@@ -730,10 +740,8 @@ async function ensureLoanDetailForPrint(loanInput, label) {
     loan &&
     loan.id &&
     !isNaN(Number(loan.id)) &&
-    !loan.peminjam?.ttd &&
     !loan.approval_manager_lab?.ttd &&
-    !loan.approval_manager_peminjam?.ttd &&
-    !loan.serah_terima_keluar?.ttd_pengelola
+    !loan.approval_manager_peminjam?.ttd
   ) {
     try {
       const res = await peminjamanApi.getById(loan.id);

@@ -262,7 +262,6 @@ function ScheduleDateCards({ onNavigate }) {
         'MENUNGGU_PENGELOLA',
         'MENUNGGU_MANAGER_LAB',
         'DISETUJUI',
-        'SIAP_DISERAHKAN',
         'SEDANG_DIPINJAM',
       ]);
       const loanSchedules = loanResponse.data
@@ -333,7 +332,6 @@ function ScheduleDateCards({ onNavigate }) {
     MENUNGGU_PENGELOLA: 'Menunggu persetujuan pengelola',
     MENUNGGU_MANAGER_LAB: 'Menunggu persetujuan manager lab',
     DISETUJUI: 'Disetujui',
-    SIAP_DISERAHKAN: 'Siap diserahkan',
     SEDANG_DIPINJAM: 'Sedang dipinjam',
   };
   const monthLabel = visibleMonth.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
@@ -687,8 +685,6 @@ function getLoanStatusBadge(status) {
     case 'DISETUJUI':
     case 'MENUNGGU_SERAH_TERIMA':
       return { label: 'Disetujui — Tunggu Serah Terima', className: 'badge-kalibrasi' };
-    case 'SIAP_DISERAHKAN':
-      return { label: 'Siap Diserahkan — Tunggu TTD Anda', className: 'badge-rusak' };
     case 'SEDANG_DIPINJAM':
       return { label: 'Sedang Dipinjam', className: 'badge-aktif' };
     case 'SELESAI':
@@ -705,7 +701,7 @@ function LoanPipelineSummary({ loans = [], onNavigate, loading = false }) {
   const tahap1 = loans.filter((l) => l.status === 'MENUNGGU_MANAGER_PEMINJAM').length;
   const tahap2 = loans.filter((l) => l.status === 'MENUNGGU_PENGELOLA').length;
   const tahap3 = loans.filter((l) => l.status === 'MENUNGGU_MANAGER_LAB').length;
-  const tahap4 = loans.filter((l) => l.status === 'MENUNGGU_SERAH_TERIMA' || l.status === 'DISETUJUI' || l.status === 'SIAP_DISERAHKAN').length;
+  const tahap4 = loans.filter((l) => l.status === 'MENUNGGU_SERAH_TERIMA' || l.status === 'DISETUJUI').length;
 
   return (
     <div style={{ marginBottom: 'var(--sp-6)' }}>
@@ -1224,7 +1220,6 @@ function StaffDashboard({ onNavigate, user }) {
               <tbody>
                 {loans.slice(0, 5).map((l) => {
                   const badge = getLoanStatusBadge(l.status);
-                  const isReady = l.status === 'SIAP_DISERAHKAN';
                   return (
                     <tr
                       key={l.id}
@@ -1248,42 +1243,19 @@ function StaffDashboard({ onNavigate, user }) {
                         <span className={`badge ${badge.className}`}>{badge.label}</span>
                       </td>
                       <td>
-                        {isReady ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            style={{
-                              background: '#ea580c',
-                              color: '#fff',
-                              borderColor: '#ea580c',
-                              padding: '4px 10px',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                            }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const ticketCode = l?.kode || (typeof l?.id === 'number' ? `PJM-2026-${String(l.id).padStart(3, '0')}` : String(l?.id || ''));
-                              if (ticketCode) markNotificationsAsReadByRef({ ticketCode });
-                              onNavigate('/peminjaman');
-                            }}
-                          >
-                            Tanda Tangan Terima
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            style={{ padding: '4px 10px', fontSize: '12px' }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const ticketCode = l?.kode || (typeof l?.id === 'number' ? `PJM-2026-${String(l.id).padStart(3, '0')}` : String(l?.id || ''));
-                              if (ticketCode) markNotificationsAsReadByRef({ ticketCode });
-                              onNavigate('/peminjaman');
-                            }}
-                          >
-                            Detail
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '4px 10px', fontSize: '12px' }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const ticketCode = l?.kode || (typeof l?.id === 'number' ? `PJM-2026-${String(l.id).padStart(3, '0')}` : String(l?.id || ''));
+                            if (ticketCode) markNotificationsAsReadByRef({ ticketCode });
+                            onNavigate('/peminjaman');
+                          }}
+                        >
+                          Detail
+                        </button>
                       </td>
                     </tr>
                   );

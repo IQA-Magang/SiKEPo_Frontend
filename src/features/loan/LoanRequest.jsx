@@ -302,7 +302,6 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
     MENUNGGU_MANAGER_LAB: 'Menunggu Manager Lab Pemilik',
     DISETUJUI: 'Disetujui (Menunggu Serah Terima)',
     MENUNGGU_SERAH_TERIMA: 'Disetujui (Menunggu Serah Terima)',
-    SIAP_DISERAHKAN: 'Siap Diserahkan',
     SEDANG_DIPINJAM: 'Sedang Dipinjam',
   };
 

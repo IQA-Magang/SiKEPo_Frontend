@@ -98,16 +98,15 @@ export default function NotificationBell({ onNavigate }) {
     if (
       type.startsWith('peminjaman') ||
       type.startsWith('serah_terima') ||
+      type === 'peralatan_diserahkan' ||
+      type === 'peralatan_dikembalikan' ||
       type.includes('pengembalian') ||
-      type === 'serah_terima_menunggu_ttd' ||
       type === 'serah_terima_selesai' ||
       title.includes('peminjaman') ||
       title.includes('serah terima') ||
       title.includes('pengembalian') ||
-      title.includes('siap diserahkan') ||
       title.includes('diserahterimakan') ||
       message.includes('pengajuan pjm-') ||
-      message.includes('konfirmasi penerimaan') ||
       message.includes('serah terima') ||
       message.includes('pengembalian')
     ) {
