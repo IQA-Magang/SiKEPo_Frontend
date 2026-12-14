@@ -150,7 +150,7 @@ export function buildLoanF006Html(loan, options = {}) {
 
   // Bagian B: Data Peralatan
   const namaAlat = peralatan.nama_peralatan || '-';
-  const kelengkapan = loan.kebutuhan_kelengkapan || loan.kelengkapan || loan.kebutuhan_aksesori || '-';
+  const kelengkapan = loan.kelengkapan_dibawa || loan.kebutuhan_kelengkapan || loan.kelengkapan || loan.kebutuhan_aksesori || '-';
   const tglJatuhTempo = peralatan.tgl_jatuh_tempo ? formatTanggalIndo(peralatan.tgl_jatuh_tempo) : '-';
 
   // Bagian C: Persetujuan Peminjaman (3 pihak)
@@ -498,7 +498,7 @@ export function buildLoanF005Html(loan, options = {}) {
   const tglKembali = formatTanggalIndo(loan.rencana_tanggal_kembali);
 
   const namaAlat = peralatan.nama_peralatan || '-';
-  const kelengkapan = loan.kebutuhan_kelengkapan || loan.kelengkapan || loan.kebutuhan_aksesori || '-';
+  const kelengkapan = loan.kelengkapan_dibawa || loan.kebutuhan_kelengkapan || loan.kelengkapan || loan.kebutuhan_aksesori || '-';
   const tglJatuhTempo = peralatan.tgl_jatuh_tempo ? formatTanggalIndo(peralatan.tgl_jatuh_tempo) : '-';
 
   const pengelolaNama = serahKeluar.pic_petugas || appPengelola.nama || '';

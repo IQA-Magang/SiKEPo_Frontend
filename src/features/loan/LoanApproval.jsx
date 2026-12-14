@@ -20,7 +20,6 @@ import {
   Eye,
   CalendarClock,
   MapPin,
-  Sparkles,
   FileCheck,
   Info,
   Building2,
@@ -1110,9 +1109,8 @@ export default function LoanApproval({ onNavigate }) {
   const [decisionAction, setDecisionAction] = useState("setuju"); // 'setuju' | 'tolak'
   const [decisionNote, setDecisionNote] = useState("");
   const [digitalSignature, setDigitalSignature] = useState("");
+  const [kelengkapanDibawa, setKelengkapanDibawa] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [alternativeEquipmentId, setAlternativeEquipmentId] = useState("");
-  const [equipmentList, setEquipmentList] = useState([]);
   const [allEquipmentMap, setAllEquipmentMap] = useState(() => ({
     byId: new Map(),
     byAsset: new Map(),
@@ -1462,7 +1460,7 @@ export default function LoanApproval({ onNavigate }) {
     return null;
   }
 
-  // Ambil daftar peralatan untuk opsi alternatif dan pemetaan kategori alat
+  // Ambil daftar peralatan untuk pemetaan kategori alat
   useEffect(() => {
     let cancelled = false;
     peralatanApi
@@ -1479,13 +1477,6 @@ export default function LoanApproval({ onNavigate }) {
             }
           });
           setAllEquipmentMap({ byId, byAsset });
-          setEquipmentList(
-            res.data.filter(
-              (item) =>
-                item.status_verifikasi === "Disetujui" &&
-                item.status_alat === "Aktif",
-            ),
-          );
         }
       })
       .catch(() => { });
@@ -1726,7 +1717,12 @@ export default function LoanApproval({ onNavigate }) {
     setSelectedLoan(loan);
     setModalMode("review");
     setDecisionNote("");
-    setAlternativeEquipmentId("");
+    setKelengkapanDibawa(
+      loan.kelengkapan_dibawa ||
+        loan.kebutuhan_kelengkapan ||
+        loan.kelengkapan ||
+        "",
+    );
     setDigitalSignature(userSavedSig || "");
 
     // Tandai notifikasi tiket ini sebagai terbaca dan kurangi angka lonceng seketika
@@ -1781,6 +1777,14 @@ export default function LoanApproval({ onNavigate }) {
         const detailRes = await peminjamanApi.getById(loan.id);
         if (detailRes?.success && detailRes.data) {
           setSelectedLoan(detailRes.data);
+          const detailKelengkapan =
+            detailRes.data.kelengkapan_dibawa ||
+            detailRes.data.kebutuhan_kelengkapan ||
+            detailRes.data.kelengkapan ||
+            "";
+          if (detailKelengkapan) {
+            setKelengkapanDibawa((prev) => prev || detailKelengkapan);
+          }
         }
       } catch (err) {
         console.warn("Gagal fetch detail peminjaman review:", err);
@@ -1861,7 +1865,10 @@ export default function LoanApproval({ onNavigate }) {
     );
 
     const kelengkapanList =
-      loan.kebutuhan_kelengkapan || loan.kelengkapan || "";
+      loan.kelengkapan_dibawa ||
+      loan.kebutuhan_kelengkapan ||
+      loan.kelengkapan ||
+      "";
 
     if (
       loan.serah_terima_keluar?.lampiran_a &&
@@ -1900,7 +1907,10 @@ export default function LoanApproval({ onNavigate }) {
           const detail = detailRes.data;
           setSelectedLoan(detail);
           const detailKelengkapan =
-            detail.kebutuhan_kelengkapan || detail.kelengkapan || "";
+            detail.kelengkapan_dibawa ||
+            detail.kebutuhan_kelengkapan ||
+            detail.kelengkapan ||
+            "";
           if (detail.serah_terima_keluar) {
             setCheckoutNote(detail.serah_terima_keluar.catatan || "");
             if (detail.serah_terima_keluar.ttd_pengelola) {
@@ -1967,7 +1977,10 @@ export default function LoanApproval({ onNavigate }) {
     }
 
     const kelengkapanList =
-      loan.kebutuhan_kelengkapan || loan.kelengkapan || "";
+      loan.kelengkapan_dibawa ||
+      loan.kebutuhan_kelengkapan ||
+      loan.kelengkapan ||
+      "";
     let initialChecks = Array.from({ length: JUMLAH_BUTIR }, (_, idx) => ({
       status: "S",
       keterangan:
@@ -2022,7 +2035,10 @@ export default function LoanApproval({ onNavigate }) {
           const detail = detailRes.data;
           setSelectedLoan(detail);
           const detailKelengkapan =
-            detail.kebutuhan_kelengkapan || detail.kelengkapan || "";
+            detail.kelengkapan_dibawa ||
+            detail.kebutuhan_kelengkapan ||
+            detail.kelengkapan ||
+            "";
           if (detail.serah_terima_kembali) {
             const stb = detail.serah_terima_kembali;
             if (stb.ada_kejadian !== undefined)
@@ -2087,6 +2103,14 @@ export default function LoanApproval({ onNavigate }) {
         const detailRes = await peminjamanApi.getById(loan.id);
         if (detailRes?.success && detailRes.data) {
           setSelectedLoan(detailRes.data);
+          const detailKelengkapan =
+            detailRes.data.kelengkapan_dibawa ||
+            detailRes.data.kebutuhan_kelengkapan ||
+            detailRes.data.kelengkapan ||
+            "";
+          if (detailKelengkapan) {
+            setKelengkapanDibawa((prev) => prev || detailKelengkapan);
+          }
         }
       } catch (err) {
         console.warn("Gagal fetch detail peminjaman:", err);
@@ -2251,6 +2275,12 @@ export default function LoanApproval({ onNavigate }) {
         setDecisionAction("tolak");
         return;
       }
+      if (decisionAction === "setuju" && !kelengkapanDibawa.trim()) {
+        toastError(
+          "Kelengkapan yang dibawa wajib diisi sebelum pengajuan diteruskan.",
+        );
+        return;
+      }
     }
 
     // Tanda tangan persetujuan hanya untuk Manager Lab peminjam dan Manager Lab pemilik;
@@ -2275,21 +2305,21 @@ export default function LoanApproval({ onNavigate }) {
       const body = {
         keputusan: decisionAction, // "setuju" atau "tolak"
         catatan: decisionNote.trim(),
-        ttd: butuhTtd ? digitalSignature?.trim() || "" : "",
       };
+
+      if (butuhTtd) {
+        body.ttd = digitalSignature?.trim() || "";
+      }
 
       if (activeReviewStage === "pengelola") {
         body.cek_spesifikasi = Boolean(techCheckSpec);
         body.cek_operator = Boolean(techCheckOperator);
-        body.cek_lokasi = Boolean(techCheckLocation);
-      }
-
-      if (
-        decisionAction === "tolak" &&
-        alternativeEquipmentId &&
-        activeReviewStage === "pengelola"
-      ) {
-        body.alat_alternatif_id = Number(alternativeEquipmentId);
+        if (selectedLoan.is_eksternal) {
+          body.cek_lokasi = Boolean(techCheckLocation);
+        }
+        if (decisionAction === "setuju") {
+          body.kelengkapan_dibawa = kelengkapanDibawa.trim();
+        }
       }
 
       const isBackendId = !isNaN(Number(selectedLoan.id));
@@ -2364,6 +2394,7 @@ export default function LoanApproval({ onNavigate }) {
               };
             } else if (activeReviewStage === "pengelola") {
               updated.status = "MENUNGGU_MANAGER_LAB";
+              updated.kelengkapan_dibawa = kelengkapanDibawa.trim();
               updated.approval_pengelola = {
                 ...updated.approval_pengelola,
                 status: "approved",
@@ -3654,21 +3685,6 @@ export default function LoanApproval({ onNavigate }) {
             if (!isLoanRejected) return null;
 
             if (selectedLoan.approval_pengelola?.status === "rejected") {
-              const altEquip =
-                selectedLoan.approval_pengelola?.alat_alternatif ||
-                selectedLoan.alat_alternatif ||
-                (selectedLoan.approval_pengelola?.alat_alternatif_id ||
-                  selectedLoan.alat_alternatif_id
-                  ? equipmentList.find(
-                    (eq) =>
-                      Number(eq.id) ===
-                      Number(
-                        selectedLoan.approval_pengelola?.alat_alternatif_id ||
-                        selectedLoan.alat_alternatif_id,
-                      ),
-                  )
-                  : null);
-
               return {
                 stage: "Review Teknis Pengelola Peralatan",
                 role: "Pengelola Peralatan",
@@ -3683,7 +3699,6 @@ export default function LoanApproval({ onNavigate }) {
                   selectedLoan.approval_pengelola?.updated_at ||
                   "",
                 catatan: selectedLoan.approval_pengelola?.catatan || "",
-                alatAlternatif: altEquip,
                 failedChecks: [
                   selectedLoan.approval_pengelola?.cek_jadwal_kalibrasi ===
                   false && "Status / Jadwal Kalibrasi",
@@ -3711,7 +3726,6 @@ export default function LoanApproval({ onNavigate }) {
                   selectedLoan.approval_manager_lab?.updated_at ||
                   "",
                 catatan: selectedLoan.approval_manager_lab?.catatan || "",
-                alatAlternatif: null,
                 failedChecks: [],
               };
             }
@@ -3730,7 +3744,6 @@ export default function LoanApproval({ onNavigate }) {
                   selectedLoan.approval_manager_peminjam?.updated_at ||
                   "",
                 catatan: selectedLoan.approval_manager_peminjam?.catatan || "",
-                alatAlternatif: null,
                 failedChecks: [],
               };
             }
@@ -3750,7 +3763,6 @@ export default function LoanApproval({ onNavigate }) {
                 selectedLoan.catatan_penolakan ||
                 selectedLoan.catatan ||
                 "Permohonan peminjaman tidak disetujui.",
-              alatAlternatif: null,
               failedChecks: [],
             };
           })();
@@ -4336,6 +4348,42 @@ export default function LoanApproval({ onNavigate }) {
                         <strong>
                           {selectedLoan.peralatan?.tgl_jatuh_tempo || "-"}
                         </strong>
+                      </div>
+                      <div>
+                        <span
+                          style={{
+                            color: "#64748b",
+                            fontSize: "11px",
+                            display: "block",
+                          }}
+                        >
+                          Kebutuhan Kelengkapan (Peminjam):
+                        </span>
+                        <span>
+                          {selectedLoan.kebutuhan_kelengkapan ||
+                            selectedLoan.kelengkapan ||
+                            "-"}
+                        </span>
+                      </div>
+                      <div>
+                        <span
+                          style={{
+                            color: "#64748b",
+                            fontSize: "11px",
+                            display: "block",
+                          }}
+                        >
+                          Kelengkapan yang Dibawa (Final Pengelola):
+                        </span>
+                        {selectedLoan.kelengkapan_dibawa ? (
+                          <strong style={{ color: "#0f766e" }}>
+                            {selectedLoan.kelengkapan_dibawa}
+                          </strong>
+                        ) : (
+                          <span style={{ color: "#94a3b8", fontStyle: "italic" }}>
+                            Menunggu penetapan Pengelola
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -6519,6 +6567,40 @@ export default function LoanApproval({ onNavigate }) {
                         </div>
                       </div>
 
+                      {/* Kelengkapan yang Dibawa (Wajib diisi Pengelola saat Setuju) */}
+                      {decisionAction === "setuju" &&
+                        activeReviewStage === "pengelola" && (
+                          <div
+                            className="form-group"
+                            style={{ marginBottom: "var(--sp-3)" }}
+                          >
+                            <label
+                              className="form-label"
+                              htmlFor="input-kelengkapan-dibawa"
+                              style={{ fontWeight: 600 }}
+                            >
+                              Kelengkapan yang Dibawa{" "}
+                              <span className="required">*</span>
+                            </label>
+                            <textarea
+                              id="input-kelengkapan-dibawa"
+                              className="form-textarea"
+                              rows={2}
+                              placeholder="Contoh: Probe, kabel daya, adaptor, manual book..."
+                              value={kelengkapanDibawa}
+                              onChange={(e) =>
+                                setKelengkapanDibawa(e.target.value)
+                              }
+                              required
+                            />
+                            <span className="form-hint">
+                              Diisi awal dari kebutuhan kelengkapan peminjam.
+                              Pengelola dapat menyesuaikan daftar kelengkapan
+                              final yang dibawa sebelum meneruskan pengajuan.
+                            </span>
+                          </div>
+                        )}
+
                       {/* Catatan Keputusan */}
                       <div
                         className="form-group"
@@ -6542,56 +6624,6 @@ export default function LoanApproval({ onNavigate }) {
                           required={decisionAction === "tolak"}
                         />
                       </div>
-
-                      {/* Opsi Usulan Peralatan Alternatif (Khusus Pengelola saat Menolak) */}
-                      {decisionAction === "tolak" &&
-                        activeReviewStage === "pengelola" && (
-                          <div
-                            className="form-group"
-                            style={{ marginBottom: "var(--sp-3)" }}
-                          >
-                            <label
-                              className="form-label"
-                              htmlFor="input-alat-alternatif"
-                            >
-                              Usulkan Peralatan Alternatif{" "}
-                              <span
-                                className="form-hint"
-                                style={{ display: "inline" }}
-                              >
-                                (Opsional)
-                              </span>
-                            </label>
-                            <select
-                              id="input-alat-alternatif"
-                              className="form-select"
-                              value={alternativeEquipmentId}
-                              onChange={(e) =>
-                                setAlternativeEquipmentId(e.target.value)
-                              }
-                            >
-                              <option value="">
-                                -- Tidak Ada Usulan Alat Pengganti --
-                              </option>
-                              {equipmentList
-                                .filter(
-                                  (eq) =>
-                                    String(eq.id) !==
-                                    String(selectedLoan?.peralatan?.id),
-                                )
-                                .map((eq) => (
-                                  <option key={eq.id} value={eq.id}>
-                                    {eq.nama_peralatan} (
-                                    {eq.nomor_aset || "Tanpa No. Aset"})
-                                  </option>
-                                ))}
-                            </select>
-                            <span className="form-hint">
-                              Alat alternatif ini dapat disarankan kepada
-                              peminjam sebagai opsi pengganti yang layak.
-                            </span>
-                          </div>
-                        )}
 
                       {/* Signature Pad */}
                       {decisionAction === "setuju" &&
@@ -6861,79 +6893,6 @@ export default function LoanApproval({ onNavigate }) {
                                 ✕ {fc}
                               </span>
                             ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Keterangan Tambahan: Usulan Peralatan Alternatif (Khusus Pengelola) */}
-                      {rejectionInfo.alatAlternatif && (
-                        <div
-                          style={{
-                            marginTop: 12,
-                            padding: "12px 14px",
-                            background: "#fffbeb",
-                            border: "1.5px solid #fde68a",
-                            borderRadius: "var(--radius-md, 8px)",
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 6,
-                              fontWeight: 700,
-                              fontSize: "11px",
-                              color: "#92400e",
-                              textTransform: "uppercase",
-                              letterSpacing: "0.03em",
-                            }}
-                          >
-                            <Sparkles size={14} style={{ color: "#d97706" }} />
-                            Usulan Peralatan Alternatif dari Pengelola:
-                          </div>
-                          <div
-                            style={{
-                              marginTop: 4,
-                              fontSize: "13px",
-                              fontWeight: 700,
-                              color: "#78350f",
-                            }}
-                          >
-                            {rejectionInfo.alatAlternatif.nama_peralatan}
-                          </div>
-                          <div
-                            style={{
-                              fontSize: "11.5px",
-                              color: "#92400e",
-                              marginTop: 2,
-                            }}
-                          >
-                            No. Aset:{" "}
-                            <strong>
-                              {rejectionInfo.alatAlternatif.nomor_aset || "-"}
-                            </strong>
-                            {rejectionInfo.alatAlternatif.merek
-                              ? ` • Merek: ${rejectionInfo.alatAlternatif.merek}`
-                              : ""}
-                            {rejectionInfo.alatAlternatif.tipe ||
-                              rejectionInfo.alatAlternatif.tipe_model
-                              ? ` • Tipe: ${rejectionInfo.alatAlternatif.tipe || rejectionInfo.alatAlternatif.tipe_model}`
-                              : ""}
-                            {rejectionInfo.alatAlternatif.lokasi
-                              ? ` • Lokasi: ${rejectionInfo.alatAlternatif.lokasi}`
-                              : ""}
-                          </div>
-                          <div
-                            style={{
-                              fontSize: "11px",
-                              color: "#b45309",
-                              marginTop: 6,
-                              fontStyle: "italic",
-                            }}
-                          >
-                            Peminjam disarankan untuk mengajukan permohonan baru
-                            menggunakan peralatan alternatif yang diusulkan di
-                            atas.
                           </div>
                         </div>
                       )}
@@ -7315,7 +7274,8 @@ export default function LoanApproval({ onNavigate }) {
                             >
                               {butir}
                               {idx === IDX_KELENGKAPAN &&
-                                (selectedLoan.kebutuhan_kelengkapan ||
+                                (selectedLoan.kelengkapan_dibawa ||
+                                  selectedLoan.kebutuhan_kelengkapan ||
                                   selectedLoan.kelengkapan) && (
                                   <div
                                     style={{
@@ -7330,7 +7290,8 @@ export default function LoanApproval({ onNavigate }) {
                                   >
                                     Daftar Kelengkapan:{" "}
                                     <strong>
-                                      {selectedLoan.kebutuhan_kelengkapan ||
+                                      {selectedLoan.kelengkapan_dibawa ||
+                                        selectedLoan.kebutuhan_kelengkapan ||
                                         selectedLoan.kelengkapan}
                                     </strong>
                                   </div>
@@ -8352,7 +8313,8 @@ export default function LoanApproval({ onNavigate }) {
                             >
                               {butir}
                               {idx === IDX_KELENGKAPAN &&
-                                (selectedLoan.kebutuhan_kelengkapan ||
+                                (selectedLoan.kelengkapan_dibawa ||
+                                  selectedLoan.kebutuhan_kelengkapan ||
                                   selectedLoan.kelengkapan) && (
                                   <div
                                     style={{
@@ -8367,7 +8329,8 @@ export default function LoanApproval({ onNavigate }) {
                                   >
                                     Daftar:{" "}
                                     <strong>
-                                      {selectedLoan.kebutuhan_kelengkapan ||
+                                      {selectedLoan.kelengkapan_dibawa ||
+                                        selectedLoan.kebutuhan_kelengkapan ||
                                         selectedLoan.kelengkapan}
                                     </strong>
                                   </div>
