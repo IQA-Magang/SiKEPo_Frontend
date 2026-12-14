@@ -494,7 +494,12 @@ export function buildLoanF005Html(loan) {
   const peralatan = loan.peralatan || {};
   const peminjam = loan.peminjam || {};
   const serahKeluar = loan.serah_terima_keluar || {};
+  const serahKembali = loan.serah_terima_kembali || {};
   const appPengelola = loan.approval_pengelola || {};
+  const ttdManagerKembali = getCleanSignature(serahKembali.ttd_manager || null, '4');
+  const tglDisetujuiKembali = serahKembali.tanggal_disetujui
+    ? formatTanggalIndo(serahKembali.tanggal_disetujui)
+    : '';
 
   const labPemilik = (peralatan.lab_pemilik || '').toUpperCase();
   const isIQA = labPemilik.includes('IQA');
@@ -719,15 +724,13 @@ export function buildLoanF005Html(loan) {
       <th>Disetujui,<br><strong>Mgr. Lab IQA/DES/SSA</strong></th>
     </tr>
     <tr>
-      <td>
-        <div class="sig-box"></div>
-        <div class="sig-meta">Nama:</div>
-        <div class="sig-meta">Tgl:</div>
+      <td class="sig-cell-record">
+        ${renderNameTimeCell(serahKembali.pic_penerima || '', serahKembali.tanggal)}
       </td>
       <td>
-        <div class="sig-box"></div>
-        <div class="sig-meta">Nama:</div>
-        <div class="sig-meta">Tgl:</div>
+        <div class="sig-box">${renderSigBox(ttdManagerKembali, 'TTD Mgr Lab saat kembali', Boolean(serahKembali.tanggal_disetujui), 'Disetujui di sistem')}</div>
+        <div class="sig-meta">Nama: <strong>${esc(serahKembali.manager_penyetuju || '')}</strong></div>
+        <div class="sig-meta">Tgl: ${esc(tglDisetujuiKembali)}</div>
       </td>
     </tr>
   </table>
@@ -749,13 +752,15 @@ export function buildLoanF005Html(loan) {
 async function ensureLoanDetailForPrint(loanInput, label) {
   let loan = loanInput;
 
-  if (
+  const needsDetailFetch =
     loan &&
     loan.id &&
     !isNaN(Number(loan.id)) &&
-    !loan.approval_manager_lab?.ttd &&
-    !loan.approval_manager_peminjam?.ttd
-  ) {
+    ((!loan.approval_manager_lab?.ttd && !loan.approval_manager_peminjam?.ttd) ||
+      (loan.serah_terima_kembali?.tanggal_disetujui &&
+        !loan.serah_terima_kembali?.ttd_manager));
+
+  if (needsDetailFetch) {
     try {
       const res = await peminjamanApi.getById(loan.id);
       if (res?.success && res.data) {

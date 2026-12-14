@@ -754,7 +754,8 @@ export default function EquipmentDetail({
   const canBorrowNow =
     canRequestLoan &&
     isVerified &&
-    peralatan.status_alat === "Aktif";
+    peralatan.status_alat === "Aktif" &&
+    !peralatan.sedang_diajukan;
   const displayStatus = isDoNotUse
     ? "Do Not Use"
     : isVerified

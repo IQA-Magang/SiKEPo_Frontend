@@ -59,6 +59,12 @@ import {
   formatLogStatusLabel,
   getLogStatusBadgeClass,
 } from "../../shared/lib/logStatus.js";
+import {
+  getLoanStatusLabel,
+  getExtensionStatusLabel,
+  getReturnFollowUpLabel,
+  getChecklistStatusLabel,
+} from "../../shared/lib/statusLabels.js";
 
 // ============================================================================
 // KOMPONEN DIGITAL SIGNATURE PAD (Mengadopsi Standar SiKEPo)
@@ -982,12 +988,13 @@ function lewatTanggalBelumDiserahkan(loan) {
   return String(loan.rencana_tanggal_kembali).slice(0, 10) < tanggalHariIni();
 }
 
-// Serah terima keluar dianggap selesai bila status sudah SEDANG_DIPINJAM / DIKEMBALIKAN
+// Serah terima keluar dianggap selesai bila status sudah SEDANG_DIPINJAM / MENUNGGU_PERSETUJUAN_KEMBALI / DIKEMBALIKAN
 // atau serah_terima_keluar.tanggal_diterima sudah tercatat. Sebelum itu, surat belum boleh dicetak.
 function serahTerimaSelesai(loan) {
   return (
-    ["SEDANG_DIPINJAM", "DIKEMBALIKAN"].includes(loan?.status) ||
-    Boolean(loan?.serah_terima_keluar?.tanggal_diterima)
+    ["SEDANG_DIPINJAM", "MENUNGGU_PERSETUJUAN_KEMBALI", "DIKEMBALIKAN"].includes(
+      loan?.status,
+    ) || Boolean(loan?.serah_terima_keluar?.tanggal_diterima)
   );
 }
 
@@ -1001,64 +1008,70 @@ function metaTerlambat(hari) {
   };
 }
 
-// Badge status peminjaman (Sesuai Alur 4 Tahap + Life Cycle Selesai)
+// Badge status peminjaman (menggunakan mapping terpusat statusLabels.js)
 const STATUS_META = {
   MENUNGGU_MANAGER_PEMINJAM: {
-    label: "Menunggu Atasan Peminjam",
+    label: getLoanStatusLabel("MENUNGGU_MANAGER_PEMINJAM"),
     badgeClass: "badge-warning",
     color: "#d97706",
     bg: "#fef3c7",
   },
   MENUNGGU_PENGELOLA: {
-    label: "Menunggu Review Pengelola",
+    label: getLoanStatusLabel("MENUNGGU_PENGELOLA"),
     badgeClass: "badge-info",
     color: "#0284c7",
     bg: "#e0f2fe",
   },
   MENUNGGU_MANAGER_LAB: {
-    label: "Menunggu Manager Lab Pemilik",
+    label: getLoanStatusLabel("MENUNGGU_MANAGER_LAB"),
     badgeClass: "badge-purple",
     color: "#7c3aed",
     bg: "#f3e8ff",
   },
   MENUNGGU_SERAH_TERIMA: {
-    label: "Disetujui (Pemeriksaan Pengelola)",
+    label: getLoanStatusLabel("MENUNGGU_SERAH_TERIMA"),
     badgeClass: "badge-warning",
     color: "#ea580c",
     bg: "#fff7ed",
   },
   DISETUJUI: {
-    label: "Disetujui (Pemeriksaan Pengelola)",
+    label: getLoanStatusLabel("DISETUJUI"),
     badgeClass: "badge-warning",
     color: "#ea580c",
     bg: "#fff7ed",
   },
   SEDANG_DIPINJAM: {
-    label: "Sedang Dipinjam",
+    label: getLoanStatusLabel("SEDANG_DIPINJAM"),
     badgeClass: "badge-success",
     color: "#16a34a",
     bg: "#dcfce7",
   },
+  MENUNGGU_PERSETUJUAN_KEMBALI: {
+    label: getLoanStatusLabel("MENUNGGU_PERSETUJUAN_KEMBALI"),
+    badgeClass: "badge-purple",
+    color: "#7c3aed",
+    bg: "#f3e8ff",
+  },
   DIKEMBALIKAN: {
-    label: "Dikembalikan",
+    label: getLoanStatusLabel("DIKEMBALIKAN"),
     badgeClass: "badge-success",
     color: "#059669",
     bg: "#d1fae5",
   },
   DIBATALKAN_TS: {
-    label: "Dibatalkan (Ada TS - DO NOT USE)",
+    label: getLoanStatusLabel("DIBATALKAN_TS"),
     badgeClass: "badge-error",
     color: "#b91c1c",
     bg: "#fee2e2",
   },
   DITOLAK: {
-    label: "Ditolak",
+    label: getLoanStatusLabel("DITOLAK"),
     badgeClass: "badge-error",
     color: "#dc2626",
     bg: "#fee2e2",
   },
   KADALUARSA: {
-    label: "Kadaluarsa",
+    label: getLoanStatusLabel("KADALUARSA"),
     badgeClass: "badge-gray",
     color: "#64748b",
     bg: "#f1f5f9",
@@ -1161,6 +1174,11 @@ export default function LoanApproval({ onNavigate }) {
   const [tanggalKejadian, setTanggalKejadian] = useState("");
   const [lokasiKejadian, setLokasiKejadian] = useState("");
   const [returnCatatan, setReturnCatatan] = useState("");
+  // Form State untuk Persetujuan Pengembalian Eksternal (Manager Lab Pemilik)
+  const [returnApproveNote, setReturnApproveNote] = useState("");
+  const [returnApproveSig, setReturnApproveSig] = useState("");
+  const [isReturnApproveSubmitting, setIsReturnApproveSubmitting] =
+    useState(false);
 
   // Form State untuk Perpanjangan Peminjaman (Peminjam)
   const [extensionNewDate, setExtensionNewDate] = useState("");
@@ -1371,6 +1389,15 @@ export default function LoanApproval({ onNavigate }) {
           label: "Pengesahan Manager Lab",
         };
       }
+      if (
+        loan.status === "MENUNGGU_PERSETUJUAN_KEMBALI" &&
+        isManagerLab
+      ) {
+        return {
+          canApproveReturn: true,
+          label: "Persetujuan Pengembalian Manager Lab",
+        };
+      }
       return null;
     }
 
@@ -1398,6 +1425,15 @@ export default function LoanApproval({ onNavigate }) {
         canReview: true,
         stage: "manager_lab",
         label: "Pengesahan Manager Lab",
+      };
+    }
+    if (
+      loan.status === "MENUNGGU_PERSETUJUAN_KEMBALI" &&
+      isManagerLab
+    ) {
+      return {
+        canApproveReturn: true,
+        label: "Persetujuan Pengembalian Manager Lab",
       };
     }
     // Review Perpanjangan Waktu (Wewenang Pengelola)
@@ -2529,12 +2565,72 @@ export default function LoanApproval({ onNavigate }) {
       await fetchLoans();
 
       success(
-        `Pengembalian tiket ${selectedLoan.kode || selectedLoan.id} berhasil disahkan! Status peralatan telah diperbarui.`,
+        res?.message ||
+          `Pengembalian tiket ${selectedLoan.kode || selectedLoan.id} berhasil dicatat.`,
       );
     } catch (err) {
       toastError(err.message || "Gagal memproses pengembalian");
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  // Buka Modal Persetujuan Pengembalian Eksternal (khusus Manager Lab Pemilik)
+  async function handleOpenReturnApprove(loan) {
+    setSelectedLoan(loan);
+    setModalMode("return_approve");
+    setReturnApproveNote("");
+    setReturnApproveSig(userSavedSig || "");
+
+    const ticketCode =
+      loan?.kode ||
+      (typeof loan?.id === "number"
+        ? `PJM-2026-${String(loan.id).padStart(3, "0")}`
+        : String(loan?.id || ""));
+    if (ticketCode) {
+      markNotificationsAsReadByRef({ ticketCode });
+    }
+
+    if (!isNaN(Number(loan.id))) {
+      try {
+        const detailRes = await peminjamanApi.getById(loan.id);
+        if (detailRes?.success && detailRes.data) {
+          setSelectedLoan(detailRes.data);
+        }
+      } catch (err) {
+        console.warn("Gagal fetch detail persetujuan pengembalian:", err);
+      }
+    }
+  }
+
+  // Submit Persetujuan Pengembalian Eksternal (PUT /api/peminjaman/:id/persetujuan-kembali)
+  async function handleSubmitReturnApprove(e) {
+    e.preventDefault();
+    if (!selectedLoan) return;
+    if (!returnApproveSig?.trim()) {
+      toastError(
+        "Tanda tangan digital Manager Lab wajib dibubuhkan sebelum menyetujui pengembalian.",
+      );
+      return;
+    }
+
+    setIsReturnApproveSubmitting(true);
+    try {
+      const res = await peminjamanApi.persetujuanKembali(selectedLoan.id, {
+        ttd: returnApproveSig.trim(),
+        catatan: returnApproveNote.trim(),
+      });
+      if (res?.success === false) {
+        throw new Error(res.message || "Gagal menyetujui pengembalian.");
+      }
+      markNotificationsAsReadByRef({ ticketCode: selectedLoan.kode });
+      setSelectedLoan(null);
+      await fetchLoans();
+      success(res?.message || "Pengembalian berhasil disetujui.");
+    } catch (err) {
+      toastError(err.message || "Gagal menyetujui pengembalian.");
+    } finally {
+      setIsReturnApproveSubmitting(false);
     }
   }
 
@@ -2763,12 +2859,16 @@ export default function LoanApproval({ onNavigate }) {
             value: statusFilter,
             onChange: (e) => setStatusFilter(e.target.value),
             options: [
-              { value: "SEDANG_DIPINJAM", label: "Sedang Dipinjam" },
+              { value: "SEDANG_DIPINJAM", label: getLoanStatusLabel("SEDANG_DIPINJAM") },
               { value: "TERLAMBAT", label: "Belum Dikembalikan (Terlambat)" },
-              { value: "KADALUARSA", label: "Kadaluarsa" },
-              { value: "DIKEMBALIKAN", label: "Dikembalikan" },
-              { value: "DIBATALKAN_TS", label: "Dibatalkan (Ada TS - DO NOT USE)" },
-              { value: "DITOLAK", label: "Ditolak" },
+              {
+                value: "MENUNGGU_PERSETUJUAN_KEMBALI",
+                label: getLoanStatusLabel("MENUNGGU_PERSETUJUAN_KEMBALI"),
+              },
+              { value: "KADALUARSA", label: getLoanStatusLabel("KADALUARSA") },
+              { value: "DIKEMBALIKAN", label: getLoanStatusLabel("DIKEMBALIKAN") },
+              { value: "DIBATALKAN_TS", label: getLoanStatusLabel("DIBATALKAN_TS") },
+              { value: "DITOLAK", label: getLoanStatusLabel("DITOLAK") },
             ],
           },
         ]}
@@ -2937,7 +3037,7 @@ export default function LoanApproval({ onNavigate }) {
                     : lewatTanggalBelumDiserahkan(loan)
                       ? { ...STATUS_META.KADALUARSA, label: "Kadaluarsa (lewat rencana kembali)" }
                       : STATUS_META[loan.status] || {
-                    label: loan.status,
+                    label: getLoanStatusLabel(loan.status),
                     badgeClass: "badge-gray",
                     color: "#64748b",
                     bg: "#f1f5f9",
@@ -2948,6 +3048,9 @@ export default function LoanApproval({ onNavigate }) {
                   const isWaitingForReview = Boolean(pendingAction?.canReview);
                   const isReadyForHandover = Boolean(
                     pendingAction?.canHandover,
+                  );
+                  const isWaitingReturnApproval = Boolean(
+                    pendingAction?.canApproveReturn,
                   );
                   const {
                     isPeminjam,
@@ -2965,6 +3068,7 @@ export default function LoanApproval({ onNavigate }) {
                         background:
                           isWaitingForReview ||
                             isReadyForHandover ||
+                            isWaitingReturnApproval ||
                             pendingAction?.canReviewExtension
                             ? "#fffbeb"
                             : "#ffffff",
@@ -3451,12 +3555,37 @@ export default function LoanApproval({ onNavigate }) {
                                     fontWeight: 600,
                                     boxShadow: "0 1px 2px rgba(0, 0, 0, 0.08)",
                                   }}
-                                  title="Lakukan pemeriksaan fisik pengembalian peralatan & tanda tangan bersama peminjam"
+                                  title="Catat pemeriksaan fisik pengembalian peralatan"
                                 >
                                   <ClipboardCheck size={12} /> Pengembalian
                                 </button>
                               ) : null}
                             </>
+                          ) : isWaitingReturnApproval ? (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => handleOpenReturnApprove(loan)}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                gap: 4,
+                                fontSize: "11px",
+                                padding: "4px 8px",
+                                height: "26px",
+                                whiteSpace: "nowrap",
+                                boxSizing: "border-box",
+                                background: "#16a34a",
+                                borderColor: "#15803d",
+                                color: "#ffffff",
+                                fontWeight: 600,
+                                boxShadow: "0 1px 2px rgba(0, 0, 0, 0.08)",
+                              }}
+                              title="Setujui pengembalian peminjaman eksternal (tanda tangan Manager Lab)"
+                            >
+                              <CheckCircle2 size={12} /> Setujui Pengembalian
+                            </button>
                           ) : null}
                           <button
                             type="button"
@@ -3541,6 +3670,7 @@ export default function LoanApproval({ onNavigate }) {
       {selectedLoan &&
         modalMode !== "checkout" &&
         modalMode !== "return" &&
+        modalMode !== "return_approve" &&
         modalMode !== "extension_request" &&
         modalMode !== "extension_review" &&
         (() => {
@@ -5234,7 +5364,9 @@ export default function LoanApproval({ onNavigate }) {
                         </div>
                         <div>
                           <span style={{ color: "#64748b", fontSize: "11px" }}>
-                            Tindak Lanjut Sistem:{" "}
+                            {selectedLoan.status === "MENUNGGU_PERSETUJUAN_KEMBALI"
+                              ? "Pratinjau Tindak Lanjut (Belum Dijalankan): "
+                              : "Tindak Lanjut Sistem: "}
                           </span>
                           <span
                             className={`badge ${selectedLoan.serah_terima_kembali
@@ -5247,16 +5379,61 @@ export default function LoanApproval({ onNavigate }) {
                               }`}
                             style={{ fontSize: "11px", fontWeight: 700 }}
                           >
-                            {selectedLoan.serah_terima_kembali.tindak_lanjut ===
-                              "SIAP_DIPINJAM"
-                              ? "AKTIF (Siap Dipinjam)"
-                              : selectedLoan.serah_terima_kembali
-                                .tindak_lanjut === "DO_NOT_USE"
-                                ? "DO NOT USE (Masuk Peninjauan)"
-                                : "KARANTINA (Verifikasi IK/003)"}
+                            {getReturnFollowUpLabel(
+                              selectedLoan.serah_terima_kembali.tindak_lanjut,
+                            )}
                           </span>
                         </div>
                       </div>
+
+                      {selectedLoan.status === "MENUNGGU_PERSETUJUAN_KEMBALI" && (
+                        <div
+                          style={{
+                            padding: "10px 14px",
+                            background: "#f5f3ff",
+                            border: "1.5px solid #c4b5fd",
+                            borderRadius: 6,
+                            marginBottom: 10,
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            flexWrap: "wrap",
+                            gap: 10,
+                            fontSize: "12px",
+                            color: "#5b21b6",
+                          }}
+                        >
+                          <div>
+                            <strong>Menunggu Persetujuan Manager Lab Pemilik:</strong>{" "}
+                            Pengembalian peminjaman eksternal telah dicatat Pengelola.
+                            Peralatan tetap berstatus <strong>Dipinjam</strong> hingga
+                            disetujui Manager Lab pemilik.
+                          </div>
+                          {getPendingActionForUser(selectedLoan)
+                            ?.canApproveReturn && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() =>
+                                handleOpenReturnApprove(selectedLoan)
+                              }
+                              style={{
+                                background: "#16a34a",
+                                borderColor: "#15803d",
+                                color: "#ffffff",
+                                fontWeight: 600,
+                                fontSize: "12px",
+                                padding: "6px 14px",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 6,
+                              }}
+                            >
+                              <CheckCircle2 size={14} /> Setujui Pengembalian
+                            </button>
+                          )}
+                        </div>
+                      )}
 
                       {/* Bagian B: Tabel Perbandingan Keluar vs Kembali */}
                       {Array.isArray(
@@ -5376,9 +5553,10 @@ export default function LoanApproval({ onNavigate }) {
                                                   : "#64748b",
                                           }}
                                         >
-                                          {it.status_keluar === "S" ||
-                                          it.status_keluar === "TS"
-                                            ? it.status_keluar
+                                          {it.status_keluar
+                                            ? getChecklistStatusLabel(
+                                                it.status_keluar,
+                                              )
                                             : "-"}
                                         </span>
                                       </td>
@@ -5400,9 +5578,8 @@ export default function LoanApproval({ onNavigate }) {
                                                   : "#64748b",
                                           }}
                                         >
-                                          {it.status === "S" ||
-                                          it.status === "TS"
-                                            ? it.status
+                                          {it.status
+                                            ? getChecklistStatusLabel(it.status)
                                             : "-"}
                                         </span>
                                       </td>
@@ -5511,7 +5688,104 @@ export default function LoanApproval({ onNavigate }) {
                         </div>
                       )}
 
-                      {/* Tanda Tangan Kembali */}
+                      {/* Persetujuan Pengembalian oleh Manager Lab Pemilik (Eksternal) */}
+                      {(selectedLoan.serah_terima_kembali.manager_penyetuju ||
+                        selectedLoan.serah_terima_kembali.ttd_manager) && (
+                        <div
+                          style={{
+                            marginTop: 8,
+                            padding: "10px 12px",
+                            background: "#f0fdf4",
+                            border: "1px solid #bbf7d0",
+                            borderRadius: 6,
+                            fontSize: "12px",
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              flexWrap: "wrap",
+                              gap: 8,
+                            }}
+                          >
+                            <div>
+                              <span
+                                style={{ color: "#166534", fontWeight: 700 }}
+                              >
+                                Disetujui Manager Lab Pemilik:{" "}
+                              </span>
+                              <strong>
+                                {selectedLoan.serah_terima_kembali
+                                  .manager_penyetuju ||
+                                  selectedLoan.approval_manager_lab?.nama ||
+                                  "-"}
+                              </strong>
+                              {selectedLoan.serah_terima_kembali
+                                .tanggal_disetujui && (
+                                <span
+                                  style={{
+                                    color: "#475569",
+                                    fontSize: "11px",
+                                    marginLeft: 8,
+                                  }}
+                                >
+                                  (
+                                  {String(
+                                    selectedLoan.serah_terima_kembali
+                                      .tanggal_disetujui,
+                                  ).slice(0, 10)}
+                                  )
+                                </span>
+                              )}
+                              {selectedLoan.serah_terima_kembali
+                                .catatan_manager && (
+                                <div
+                                  style={{
+                                    marginTop: 4,
+                                    color: "#475569",
+                                    fontSize: "11.5px",
+                                  }}
+                                >
+                                  <strong>Catatan Manager:</strong> "
+                                  {
+                                    selectedLoan.serah_terima_kembali
+                                      .catatan_manager
+                                  }
+                                  "
+                                </div>
+                              )}
+                            </div>
+                            {selectedLoan.serah_terima_kembali.ttd_manager && (
+                              <div
+                                style={{
+                                  textAlign: "center",
+                                  background: "#ffffff",
+                                  padding: 6,
+                                  borderRadius: 6,
+                                  border: "1px dashed #86efac",
+                                }}
+                              >
+                                <img
+                                  src={
+                                    selectedLoan.serah_terima_kembali
+                                      .ttd_manager
+                                  }
+                                  alt="TTD Manager Lab"
+                                  style={{
+                                    maxHeight: 45,
+                                    maxWidth: 120,
+                                    objectFit: "contain",
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Tanda Tangan Kembali (data lama) */}
                       {(selectedLoan.serah_terima_kembali.ttd_pengelola ||
                         selectedLoan.serah_terima_kembali.ttd_peminjam) && (
                           <div
@@ -5702,19 +5976,20 @@ export default function LoanApproval({ onNavigate }) {
                                     ? "#dcfce7"
                                     : item.status === "ditolak"
                                       ? "#fee2e2"
-                                      : "#fef3c7";
+                                      : item.status === "dibatalkan"
+                                        ? "#f1f5f9"
+                                        : "#fef3c7";
                                 const statusColor =
                                   item.status === "disetujui"
                                     ? "#15803d"
                                     : item.status === "ditolak"
                                       ? "#b91c1c"
-                                      : "#b45309";
-                                const statusLabel =
-                                  item.status === "disetujui"
-                                    ? "Disetujui"
-                                    : item.status === "ditolak"
-                                      ? "Ditolak"
-                                      : "Menunggu Verifikasi";
+                                      : item.status === "dibatalkan"
+                                        ? "#475569"
+                                        : "#b45309";
+                                const statusLabel = getExtensionStatusLabel(
+                                  item.status,
+                                );
 
                                 return (
                                   <tr
@@ -8997,6 +9272,382 @@ export default function LoanApproval({ onNavigate }) {
             document.body,
           );
         })()}
+
+      {/* ==================================================================== */}
+      {/* 10. MODAL 10: PERSETUJUAN PENGEMBALIAN EKSTERNAL (MANAGER LAB)       */}
+      {/* ==================================================================== */}
+      {selectedLoan &&
+        modalMode === "return_approve" &&
+        createPortal(
+          <div
+            className="modal-overlay verification-review-overlay"
+            role="presentation"
+            onClick={() => setSelectedLoan(null)}
+          >
+            <div
+              className="modal modal-lg verification-review-modal"
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-header">
+                <div>
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 8 }}
+                  >
+                    <ShieldCheck size={20} style={{ color: "#16a34a" }} />
+                    <h2 className="modal-title">
+                      Setujui Pengembalian Peminjaman Eksternal
+                    </h2>
+                  </div>
+                  <p
+                    className="page-subtitle"
+                    style={{ margin: "4px 0 0", fontSize: "var(--text-xs)" }}
+                  >
+                    Tiket {selectedLoan.kode || selectedLoan.id} —{" "}
+                    {selectedLoan.peralatan?.nama_peralatan} (
+                    {selectedLoan.peralatan?.nomor_aset || "-"})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="modal-close"
+                  onClick={() => setSelectedLoan(null)}
+                  aria-label="Tutup"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form
+                onSubmit={handleSubmitReturnApprove}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  flex: 1,
+                  minHeight: 0,
+                  overflow: "hidden",
+                }}
+              >
+                <div className="modal-body">
+                  {/* Ringkasan Pemeriksaan Pengelola */}
+                  {selectedLoan.serah_terima_kembali && (
+                    <div
+                      style={{
+                        padding: "12px 14px",
+                        background: "#f8fafc",
+                        border: "1px solid #cbd5e1",
+                        borderRadius: "8px",
+                        marginBottom: "var(--sp-4)",
+                        fontSize: "12px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns:
+                            "repeat(auto-fit, minmax(180px, 1fr))",
+                          gap: 10,
+                          marginBottom: 10,
+                        }}
+                      >
+                        <div>
+                          <span
+                            style={{
+                              color: "#64748b",
+                              fontSize: "11px",
+                              display: "block",
+                            }}
+                          >
+                            Diperiksa Pengelola:
+                          </span>
+                          <strong>
+                            {selectedLoan.serah_terima_kembali.pic_penerima ||
+                              "-"}
+                          </strong>
+                        </div>
+                        <div>
+                          <span
+                            style={{
+                              color: "#64748b",
+                              fontSize: "11px",
+                              display: "block",
+                            }}
+                          >
+                            Tanggal Kembali Dicatat:
+                          </span>
+                          <strong>
+                            {selectedLoan.serah_terima_kembali.tanggal
+                              ? String(
+                                  selectedLoan.serah_terima_kembali.tanggal,
+                                ).slice(0, 10)
+                              : "-"}
+                          </strong>
+                        </div>
+                        <div>
+                          <span
+                            style={{
+                              color: "#64748b",
+                              fontSize: "11px",
+                              display: "block",
+                            }}
+                          >
+                            Tindak Lanjut Otomatis:
+                          </span>
+                          <span
+                            className={`badge ${
+                              selectedLoan.serah_terima_kembali
+                                .tindak_lanjut === "SIAP_DIPINJAM"
+                                ? "badge-success"
+                                : selectedLoan.serah_terima_kembali
+                                      .tindak_lanjut === "DO_NOT_USE"
+                                  ? "badge-error"
+                                  : "badge-warning"
+                            }`}
+                            style={{ fontSize: "11px", fontWeight: 700 }}
+                          >
+                            {getReturnFollowUpLabel(
+                              selectedLoan.serah_terima_kembali.tindak_lanjut,
+                            )}
+                          </span>
+                        </div>
+                      </div>
+
+                      {Array.isArray(
+                        selectedLoan.serah_terima_kembali.lampiran_a,
+                      ) &&
+                        selectedLoan.serah_terima_kembali.lampiran_a.length >
+                          0 && (
+                          <div
+                            style={{
+                              overflowX: "auto",
+                              border: "1px solid #cbd5e1",
+                              borderRadius: 6,
+                              background: "#ffffff",
+                              marginBottom: 8,
+                            }}
+                          >
+                            <table
+                              style={{
+                                width: "100%",
+                                borderCollapse: "collapse",
+                                fontSize: "11.5px",
+                              }}
+                            >
+                              <thead>
+                                <tr
+                                  style={{
+                                    background: "#f1f5f9",
+                                    borderBottom: "1px solid #cbd5e1",
+                                  }}
+                                >
+                                  <th
+                                    style={{
+                                      padding: "6px 8px",
+                                      width: 30,
+                                      textAlign: "center",
+                                    }}
+                                  >
+                                    No.
+                                  </th>
+                                  <th
+                                    style={{
+                                      padding: "6px 8px",
+                                      textAlign: "left",
+                                    }}
+                                  >
+                                    Butir Pemeriksaan
+                                  </th>
+                                  <th
+                                    style={{
+                                      padding: "6px 8px",
+                                      width: 100,
+                                      textAlign: "center",
+                                    }}
+                                  >
+                                    Kondisi Kembali
+                                  </th>
+                                  <th
+                                    style={{
+                                      padding: "6px 8px",
+                                      textAlign: "left",
+                                    }}
+                                  >
+                                    Keterangan
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {selectedLoan.serah_terima_kembali.lampiran_a
+                                  .slice(0, LAMPIRAN_A_BUTIR.length)
+                                  .map((it, idx) => (
+                                    <tr
+                                      key={idx}
+                                      style={{
+                                        borderBottom: "1px solid #f1f5f9",
+                                      }}
+                                    >
+                                      <td
+                                        style={{
+                                          padding: "5px 8px",
+                                          textAlign: "center",
+                                          color: "#64748b",
+                                        }}
+                                      >
+                                        {idx + 1}.
+                                      </td>
+                                      <td style={{ padding: "5px 8px" }}>
+                                        {LAMPIRAN_A_BUTIR[idx]}
+                                      </td>
+                                      <td
+                                        style={{
+                                          padding: "5px 8px",
+                                          textAlign: "center",
+                                          fontWeight: 700,
+                                          color:
+                                            it.status === "TS"
+                                              ? "#dc2626"
+                                              : "#15803d",
+                                        }}
+                                      >
+                                        {getChecklistStatusLabel(it.status)}
+                                      </td>
+                                      <td
+                                        style={{
+                                          padding: "5px 8px",
+                                          color: "#475569",
+                                        }}
+                                      >
+                                        {it.keterangan || "-"}
+                                      </td>
+                                    </tr>
+                                  ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+
+                      {selectedLoan.serah_terima_kembali.ada_kejadian && (
+                        <div
+                          style={{
+                            padding: "8px 10px",
+                            background: "#fef2f2",
+                            border: "1px solid #fecaca",
+                            borderRadius: 6,
+                            color: "#991b1b",
+                            marginBottom: 6,
+                          }}
+                        >
+                          <strong>Kejadian Selama Peminjaman:</strong>{" "}
+                          {selectedLoan.serah_terima_kembali.uraian_kejadian ||
+                            "-"}
+                        </div>
+                      )}
+
+                      {selectedLoan.serah_terima_kembali
+                        .alasan_tindak_lanjut && (
+                        <div style={{ color: "#475569", fontSize: "11.5px" }}>
+                          <strong>Alasan Tindak Lanjut:</strong>{" "}
+                          {
+                            selectedLoan.serah_terima_kembali
+                              .alasan_tindak_lanjut
+                          }
+                        </div>
+                      )}
+                      {selectedLoan.serah_terima_kembali.catatan && (
+                        <div
+                          style={{
+                            color: "#475569",
+                            fontSize: "11.5px",
+                            marginTop: 4,
+                          }}
+                        >
+                          <strong>Catatan Pengelola:</strong> "
+                          {selectedLoan.serah_terima_kembali.catatan}"
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Catatan Manager Lab (Opsional) */}
+                  <div
+                    className="form-group"
+                    style={{ marginBottom: "var(--sp-3)" }}
+                  >
+                    <label
+                      className="form-label"
+                      htmlFor="input-catatan-persetujuan-kembali"
+                      style={{ fontWeight: 600 }}
+                    >
+                      Catatan Manager Lab (Opsional)
+                    </label>
+                    <textarea
+                      id="input-catatan-persetujuan-kembali"
+                      className="form-textarea"
+                      rows={2}
+                      placeholder="Tambahkan catatan persetujuan pengembalian bila diperlukan..."
+                      value={returnApproveNote}
+                      onChange={(e) => setReturnApproveNote(e.target.value)}
+                    />
+                  </div>
+
+                  {/* Kanvas Tanda Tangan Manager Lab (Wajib) */}
+                  <DigitalSignaturePad
+                    value={returnApproveSig}
+                    onChange={setReturnApproveSig}
+                    label="Tanda Tangan Digital Manager Lab Pemilik"
+                    required
+                    helperText="Wajib: Tanda tangan Manager Lab untuk mengesahkan pengembalian peralatan eksternal"
+                    savedSignature={userSavedSig}
+                    onRestore={() => setReturnApproveSig(userSavedSig)}
+                    onForgetSaved={handleForgetSavedSig}
+                  />
+                </div>
+
+                <div className="modal-footer verification-review-footer">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setSelectedLoan(null)}
+                    style={{
+                      padding: "8px 20px",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={isReturnApproveSubmitting}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "8px 20px",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                      background: "#16a34a",
+                      borderColor: "#15803d",
+                    }}
+                  >
+                    {isReturnApproveSubmitting ? (
+                      <>
+                        <RefreshCw size={15} className="spin" /> Memproses...
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={15} /> Setujui Pengembalian
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

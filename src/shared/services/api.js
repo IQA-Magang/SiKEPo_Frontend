@@ -813,6 +813,8 @@ export const peminjamanApi = {
     fetchWithAuth(`/api/peminjaman/${id}/serah-terima`, { method: 'POST', body: JSON.stringify(body) }),
   pengembalian: (id, body) =>
     fetchWithAuth(`/api/peminjaman/${id}/pengembalian`, { method: 'POST', body: JSON.stringify(body) }),
+  persetujuanKembali: (id, body) =>
+    fetchWithAuth(`/api/peminjaman/${id}/persetujuan-kembali`, { method: 'PUT', body: JSON.stringify(body) }),
   ajukanPerpanjangan: (id, body) =>
     fetchWithAuth(`/api/peminjaman/${id}/perpanjangan`, { method: 'POST', body: JSON.stringify(body) }),
   keputusanPerpanjangan: (id, perpanjanganId, body) =>

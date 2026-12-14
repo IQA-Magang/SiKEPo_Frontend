@@ -100,6 +100,7 @@ export default function NotificationBell({ onNavigate }) {
       type.startsWith('serah_terima') ||
       type === 'peralatan_diserahkan' ||
       type === 'peralatan_dikembalikan' ||
+      type === 'pengembalian_menunggu_persetujuan' ||
       type.includes('pengembalian') ||
       type === 'serah_terima_selesai' ||
       title.includes('peminjaman') ||

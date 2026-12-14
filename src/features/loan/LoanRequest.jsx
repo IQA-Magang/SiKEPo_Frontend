@@ -21,6 +21,7 @@ import {
 } from '../../shared/services/api.js';
 import { useToast } from '../../app/providers/ToastContext.jsx';
 import { useNavigate } from '../../app/router/Router.jsx';
+import { getLoanStatusLabel } from '../../shared/lib/statusLabels.js';
 
 // Prosedur Operasional — Peminjam mengajukan permohonan kepada Pengelola
 // peralatan dengan menyebutkan:
@@ -329,15 +330,6 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
 
   const jadwalBentrok = Boolean(conflictingSchedule);
 
-  const STATUS_PENGAJUAN_LABEL = {
-    MENUNGGU_MANAGER_PEMINJAM: 'Menunggu Atasan Peminjam',
-    MENUNGGU_PENGELOLA: 'Menunggu Review Pengelola',
-    MENUNGGU_MANAGER_LAB: 'Menunggu Manager Lab Pemilik',
-    DISETUJUI: 'Disetujui (Menunggu Serah Terima)',
-    MENUNGGU_SERAH_TERIMA: 'Disetujui (Menunggu Serah Terima)',
-    SEDANG_DIPINJAM: 'Sedang Dipinjam',
-  };
-
   function handleLocationTypeChange(isExternal) {
     if (isSameLabEquipment && !isExternal) return;
     setForm((prev) => ({
@@ -624,7 +616,7 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
                     Kode Tiket: <strong>{activePengajuan.kode || `PJM-${activePengajuan.peminjaman_id}`}</strong>{' '}
                     &bull; Status:{' '}
                     <strong>
-                      {STATUS_PENGAJUAN_LABEL[activePengajuan.status] || activePengajuan.status}
+                      {getLoanStatusLabel(activePengajuan.status)}
                     </strong>
                     {activePengajuan.rencana_tanggal_keluar && activePengajuan.rencana_tanggal_kembali && (
                       <>

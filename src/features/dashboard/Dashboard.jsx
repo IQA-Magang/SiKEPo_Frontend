@@ -4,6 +4,7 @@ import { getEquipmentCategoryId, STATIC_EQUIPMENT_CATEGORIES, usersApi, labsApi,
 import { can, ACCESS, ACTIONS } from '../../shared/utils/permissions.js';
 import DataTable from '../../shared/components/ui/DataTable.jsx';
 import { useLiveRefresh } from '../../shared/lib/liveSync.js';
+import { getLoanStatusLabel } from '../../shared/lib/statusLabels.js';
 
 // ------------------------------------------------------------------
 // Dashboard: tampilan berbeda berdasarkan role
@@ -263,6 +264,7 @@ function ScheduleDateCards({ onNavigate }) {
         'MENUNGGU_MANAGER_LAB',
         'DISETUJUI',
         'SEDANG_DIPINJAM',
+        'MENUNGGU_PERSETUJUAN_KEMBALI',
       ]);
       const loanSchedules = loanResponse.data
         .filter((loan) => activeLoanStatuses.has(String(loan.status || '').toUpperCase()))
@@ -328,11 +330,12 @@ function ScheduleDateCards({ onNavigate }) {
     pemeliharaan: 'Pemeliharaan',
   };
   const loanStatusLabels = {
-    MENUNGGU_MANAGER_PEMINJAM: 'Menunggu persetujuan atasan peminjam',
-    MENUNGGU_PENGELOLA: 'Menunggu persetujuan pengelola',
-    MENUNGGU_MANAGER_LAB: 'Menunggu persetujuan manager lab',
-    DISETUJUI: 'Disetujui',
-    SEDANG_DIPINJAM: 'Sedang dipinjam',
+    MENUNGGU_MANAGER_PEMINJAM: getLoanStatusLabel('MENUNGGU_MANAGER_PEMINJAM'),
+    MENUNGGU_PENGELOLA: getLoanStatusLabel('MENUNGGU_PENGELOLA'),
+    MENUNGGU_MANAGER_LAB: getLoanStatusLabel('MENUNGGU_MANAGER_LAB'),
+    DISETUJUI: getLoanStatusLabel('DISETUJUI'),
+    SEDANG_DIPINJAM: getLoanStatusLabel('SEDANG_DIPINJAM'),
+    MENUNGGU_PERSETUJUAN_KEMBALI: getLoanStatusLabel('MENUNGGU_PERSETUJUAN_KEMBALI'),
   };
   const monthLabel = visibleMonth.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
   const firstDayOfMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1);
@@ -677,22 +680,26 @@ async function fetchDashboardLoans() {
 function getLoanStatusBadge(status) {
   switch (status) {
     case 'MENUNGGU_MANAGER_PEMINJAM':
-      return { label: 'Menunggu Atasan Peminjam', className: 'badge-kalibrasi' };
+      return { label: getLoanStatusLabel(status), className: 'badge-kalibrasi' };
     case 'MENUNGGU_PENGELOLA':
-      return { label: 'Menunggu Pengelola', className: 'badge-kalibrasi' };
+      return { label: getLoanStatusLabel(status), className: 'badge-kalibrasi' };
     case 'MENUNGGU_MANAGER_LAB':
-      return { label: 'Menunggu Manager Lab', className: 'badge-kalibrasi' };
+      return { label: getLoanStatusLabel(status), className: 'badge-kalibrasi' };
     case 'DISETUJUI':
     case 'MENUNGGU_SERAH_TERIMA':
-      return { label: 'Disetujui — Tunggu Serah Terima', className: 'badge-kalibrasi' };
+      return { label: getLoanStatusLabel(status), className: 'badge-kalibrasi' };
     case 'SEDANG_DIPINJAM':
-      return { label: 'Sedang Dipinjam', className: 'badge-aktif' };
+      return { label: getLoanStatusLabel(status), className: 'badge-aktif' };
+    case 'MENUNGGU_PERSETUJUAN_KEMBALI':
+      return { label: getLoanStatusLabel(status), className: 'badge-kalibrasi' };
+    case 'DIKEMBALIKAN':
     case 'SELESAI':
-      return { label: 'Selesai Dikembalikan', className: 'badge-gray' };
+      return { label: getLoanStatusLabel('DIKEMBALIKAN'), className: 'badge-gray' };
     case 'DITOLAK':
-      return { label: 'Ditolak', className: 'badge-rusak' };
+    case 'DIBATALKAN_TS':
+      return { label: getLoanStatusLabel(status), className: 'badge-rusak' };
     default:
-      return { label: status || '-', className: 'badge-gray' };
+      return { label: getLoanStatusLabel(status), className: 'badge-gray' };
   }
 }
 

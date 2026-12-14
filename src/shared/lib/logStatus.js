@@ -1,14 +1,10 @@
+import {
+  LOAN_STATUS_LABELS,
+  formatRawStatusFallback,
+} from "./statusLabels.js";
+
 const LOG_STATUS_LABELS = {
-  MENUNGGU_MANAGER_PEMINJAM: "Menunggu Atasan Peminjam",
-  MENUNGGU_PENGELOLA: "Menunggu Review Pengelola",
-  MENUNGGU_MANAGER_LAB: "Menunggu Manager Lab",
-  MENUNGGU_SERAH_TERIMA: "Disetujui (Cek Pengelola)",
-  DISETUJUI: "Disetujui",
-  SEDANG_DIPINJAM: "Sedang Dipinjam",
-  DIKEMBALIKAN: "Dikembalikan",
-  DIBATALKAN_TS: "Dibatalkan (Ada TS)",
-  DITOLAK: "Ditolak",
-  KADALUARSA: "Kadaluarsa",
+  ...LOAN_STATUS_LABELS,
   TAHAP_2_EVALUASI_LOG: "Evaluasi Log",
   TAHAP_3_TINDAKAN_LAPORAN: "Tindakan Laporan",
   TAHAP_4_SEBAB_PENYIMPANGAN: "Sebab Penyimpangan",
@@ -29,12 +25,7 @@ export function formatLogStatusLabel(status) {
   if (LOG_STATUS_LABELS[upper]) return LOG_STATUS_LABELS[upper];
 
   if (/^[A-Z0-9_]+$/.test(raw)) {
-    return raw
-      .toLowerCase()
-      .split("_")
-      .filter(Boolean)
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-      .join(" ");
+    return formatRawStatusFallback(raw);
   }
 
   return raw;

@@ -682,7 +682,8 @@ export default function EquipmentList({
             )}
             {canRequestLoan &&
               approved &&
-              equipment.status_alat === "Aktif" && (
+              equipment.status_alat === "Aktif" &&
+              !equipment.sedang_diajukan && (
               <div
                 style={{
                   display: "inline-flex",
