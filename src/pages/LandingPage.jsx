@@ -447,22 +447,6 @@ export default function LandingPage({ onNavigate }) {
           </div>
         </section>
 
-        <section className="lp-cta">
-          <div className="lp-container">
-            <h2>Mulai dengan satu pindai</h2>
-            <p>Periksa status alat melalui QR, atau masuk ke SiKEPo untuk mengelola peralatan laboratorium.</p>
-            <div className="lp-cta-actions">
-              <button className="lp-button lp-button-brand" type="button" onClick={openQrScanner}>
-                <QrCode aria-hidden="true" />
-                Pindai QR Alat
-              </button>
-              <a className="lp-button lp-button-light" href="/login" onClick={navigateToLogin}>
-                <LogIn aria-hidden="true" />
-                Masuk ke SiKEPo
-              </a>
-            </div>
-          </div>
-        </section>
       </main>
 
       <footer className="lp-footer">
