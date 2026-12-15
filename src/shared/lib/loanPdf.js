@@ -537,13 +537,39 @@ export function buildLoanF005Html(loan) {
   const pengelolaNama = serahKeluar.pic_petugas || appPengelola.nama || '';
   const peminjamPenerimaNama = serahKeluar.peminjam_penerima || peminjamNama;
 
-  const rowsButirKosong = BUTIR_SERAH_TERIMA.map((label, idx) => `<tr>
+  // Bagian D: Pemeriksaan Kondisi (Keluar, Kembali, Perpanjangan, Kejadian, Tindak Lanjut)
+  const butirKeluar = Array.isArray(serahKeluar.lampiran_a) ? serahKeluar.lampiran_a : [];
+  const butirKembali = Array.isArray(serahKembali.lampiran_a) ? serahKembali.lampiran_a : [];
+  const sudahKembali = Boolean(serahKembali.tanggal);
+  const rowsButir = BUTIR_SERAH_TERIMA.map((label, idx) => {
+    const keluar = butirKeluar[idx] || {};
+    const kembali = butirKembali[idx] || {};
+    const ket = kembali.keterangan || keluar.keterangan || kembali.keterangan_keluar || '';
+    return `<tr>
       <td style="text-align:center;">${idx + 1}.</td>
       <td>${esc(idx === 4 ? 'Fungsi awal' : label)}</td>
-      <td style="text-align:center;">${renderKondisi('')}</td>
-      <td style="text-align:center;">${renderKondisi('')}</td>
-      <td>${idx === 4 ? '<em>(wajib diisi: fungsi yang dicek)</em>' : ''}</td>
-    </tr>`).join('');
+      <td style="text-align:center;">${renderKondisi(keluar.status || kembali.status_keluar)}</td>
+      <td style="text-align:center;">${renderKondisi(kembali.status)}</td>
+      <td>${ket ? esc(ket) : (idx === 4 ? '<em>(wajib diisi: fungsi yang dicek)</em>' : '')}</td>
+    </tr>`;
+  }).join('');
+
+  const perpanjanganDisetujui = (loan.perpanjangan || []).filter((p) => p.status === 'disetujui');
+  const perpanjanganTerakhir = perpanjanganDisetujui[perpanjanganDisetujui.length - 1];
+  const tglPerpanjangan = perpanjanganTerakhir ? formatTanggalIndo(perpanjanganTerakhir.tanggal_kembali_baru) : '..............................';
+  const parafPerpanjangan = perpanjanganTerakhir ? esc(perpanjanganTerakhir.diputuskan_oleh || '-') : '.........................';
+
+  const adaKejadian = Boolean(serahKembali.ada_kejadian);
+  const ketKejadian = adaKejadian
+    ? [
+        serahKembali.uraian_kejadian,
+        serahKembali.tanggal_kejadian ? `tanggal ${formatTanggalIndo(serahKembali.tanggal_kejadian)}` : '',
+        serahKembali.lokasi_kejadian ? `lokasi ${serahKembali.lokasi_kejadian}` : '',
+      ]
+        .filter(Boolean)
+        .join('; ')
+    : '';
+  const tindakLanjut = serahKembali.tindak_lanjut || '';
 
   return `<!DOCTYPE html>
 <html lang="id">
@@ -694,8 +720,8 @@ export function buildLoanF005Html(loan) {
     </tr>
   </table>
 
-  <!-- D. PEMERIKSAAN KONDISI (tidak diisi bila dasar Peminjaman eksternal) -->
-  <div class="section-banner">D. PEMERIKSAAN KONDISI <em>(diisi Pengelola Peralatan; tidak diisi bila dasar Peminjaman eksternal)</em></div>
+  <!-- D. PEMERIKSAAN KONDISI -->
+  <div class="section-banner">D. PEMERIKSAAN KONDISI <em>(diisi Pengelola Peralatan)</em></div>
   <table class="form-table">
     <tr>
       <th style="width:6%;">No.</th>
@@ -704,15 +730,15 @@ export function buildLoanF005Html(loan) {
       <th style="width:15%;">Kondisi Kembali</th>
       <th style="width:26%;">Keterangan</th>
     </tr>
-    ${rowsButirKosong}
+    ${rowsButir}
     <tr class="row-note">
-      <td colspan="5"><strong>Perpanjangan s.d. tanggal:</strong> .............................. &nbsp;&nbsp; <strong>Paraf Mgr. Lab IQA/DES/SSA:</strong> .........................</td>
+      <td colspan="5"><strong>Perpanjangan s.d. tanggal:</strong> ${tglPerpanjangan} &nbsp;&nbsp; <strong>Paraf Mgr. Lab IQA/DES/SSA:</strong> ${parafPerpanjangan}</td>
     </tr>
     <tr class="row-note">
-      <td colspan="5"><strong>Kejadian selama dibawa:</strong> ${renderCheckbox(false, 'Tidak ada')}${renderCheckbox(false, 'Ada')} (Keterangan: ...................... )</td>
+      <td colspan="5"><strong>Kejadian selama dibawa:</strong> ${renderCheckbox(sudahKembali && !adaKejadian, 'Tidak ada')}${renderCheckbox(adaKejadian, 'Ada')} (Keterangan: ${adaKejadian ? esc(ketKejadian) : '......................'} )</td>
     </tr>
     <tr class="row-note">
-      <td colspan="5"><strong>Tindak lanjut:</strong> ${renderCheckbox(false, 'Peralatan kembali Aktif')}${renderCheckbox(false, 'Peralatan masuk proses Verifikasi')}</td>
+      <td colspan="5"><strong>Tindak lanjut:</strong> ${renderCheckbox(tindakLanjut === 'SIAP_DIPINJAM', 'Peralatan kembali Aktif')}${renderCheckbox(tindakLanjut === 'PERLU_VERIFIKASI' || tindakLanjut === 'DO_NOT_USE', 'Peralatan masuk proses Verifikasi')}</td>
     </tr>
   </table>
   <table class="sig-table">

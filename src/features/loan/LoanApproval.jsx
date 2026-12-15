@@ -5319,7 +5319,7 @@ export default function LoanApproval({ onNavigate }) {
                           }}
                         >
                           <ClipboardCheck size={16} />
-                          Rekaman Pengembalian Peralatan (Kolom Kembali & Kejadian)
+                          Rekaman Pemeriksaan Kondisi (Kolom Kembali & Kejadian)
                         </h4>
                         <span style={{ fontSize: "11px", color: "#64748b" }}>
                           Tanggal Kembali:{" "}
