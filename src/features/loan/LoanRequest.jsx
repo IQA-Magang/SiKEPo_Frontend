@@ -457,7 +457,10 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
 
       const res = await peminjamanApi.create(payload);
       const kode = res?.data?.kode || '';
-      success(res?.message || `Pengajuan peminjaman berhasil dikirim${kode ? ` (${kode})` : ''}!`);
+      success(
+        res?.message ||
+          `Pengajuan peminjaman berhasil dikirim${kode ? ` (${kode})` : ''} dan menunggu pemeriksaan Pengelola Peralatan.`
+      );
       if (navigate) {
         navigate('/peminjaman');
       }
@@ -743,7 +746,7 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
 
             <div className="form-group">
               <label className="form-label" htmlFor="input-atasan-peminjam">
-                Atasan / Manajer Peminjam <span className="form-hint" style={{ display: 'inline' }}>(Untuk Validasi Pengajuan)</span>
+                Atasan / Manajer Peminjam <span className="form-hint" style={{ display: 'inline' }}>(Mengetahui Pengajuan)</span>
               </label>
               <input
                 id="input-atasan-peminjam"
@@ -754,7 +757,7 @@ export default function LoanRequest({ equipmentId = null, onNavigate }) {
                 disabled
               />
               <span className="form-hint">
-                Otomatis disinkronkan dengan Manajer Laboratorium asal peminjam untuk validasi.
+                Otomatis disinkronkan dengan Manajer Laboratorium asal peminjam untuk persetujuan mengetahui setelah pemeriksaan Pengelola Peralatan.
               </span>
             </div>
 

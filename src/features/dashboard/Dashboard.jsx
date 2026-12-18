@@ -259,8 +259,8 @@ function ScheduleDateCards({ onNavigate }) {
       }
 
       const activeLoanStatuses = new Set([
-        'MENUNGGU_MANAGER_PEMINJAM',
         'MENUNGGU_PENGELOLA',
+        'MENUNGGU_MANAGER_PEMINJAM',
         'MENUNGGU_MANAGER_LAB',
         'DISETUJUI',
         'SEDANG_DIPINJAM',
@@ -330,8 +330,8 @@ function ScheduleDateCards({ onNavigate }) {
     pemeliharaan: 'Pemeliharaan',
   };
   const loanStatusLabels = {
-    MENUNGGU_MANAGER_PEMINJAM: getLoanStatusLabel('MENUNGGU_MANAGER_PEMINJAM'),
     MENUNGGU_PENGELOLA: getLoanStatusLabel('MENUNGGU_PENGELOLA'),
+    MENUNGGU_MANAGER_PEMINJAM: getLoanStatusLabel('MENUNGGU_MANAGER_PEMINJAM'),
     MENUNGGU_MANAGER_LAB: getLoanStatusLabel('MENUNGGU_MANAGER_LAB'),
     DISETUJUI: getLoanStatusLabel('DISETUJUI'),
     SEDANG_DIPINJAM: getLoanStatusLabel('SEDANG_DIPINJAM'),
@@ -544,10 +544,10 @@ function ScheduleDateCards({ onNavigate }) {
                           ? 'Disetujui'
                           : schedule.kind === 'loan'
                             ? selectedDate === schedule.startDate
-                              ? 'Mulai'
+                              ? 'Mulai Peminjaman'
                               : selectedDate === schedule.endDate
-                                ? 'Pengembalian'
-                                : 'Berlangsung'
+                                ? 'Harus Dikembalikan'
+                                : 'Sedang Dipinjam'
                             : formatDueDate(dueDate)}
                       </span>
                     </>
@@ -705,10 +705,10 @@ function getLoanStatusBadge(status) {
 
 function LoanPipelineSummary({ loans = [], onNavigate, loading = false }) {
   const total = loans.length;
-  const tahap1 = loans.filter((l) => l.status === 'MENUNGGU_MANAGER_PEMINJAM').length;
-  const tahap2 = loans.filter((l) => l.status === 'MENUNGGU_PENGELOLA').length;
-  const tahap3 = loans.filter((l) => l.status === 'MENUNGGU_MANAGER_LAB').length;
-  const tahap4 = loans.filter((l) => l.status === 'MENUNGGU_SERAH_TERIMA' || l.status === 'DISETUJUI').length;
+  const tahapPengelola = loans.filter((l) => l.status === 'MENUNGGU_PENGELOLA').length;
+  const tahapAtasan = loans.filter((l) => l.status === 'MENUNGGU_MANAGER_PEMINJAM').length;
+  const tahapMgrLab = loans.filter((l) => l.status === 'MENUNGGU_MANAGER_LAB').length;
+  const tahapSerahTerima = loans.filter((l) => l.status === 'MENUNGGU_SERAH_TERIMA' || l.status === 'DISETUJUI').length;
 
   return (
     <div style={{ marginBottom: 'var(--sp-6)' }}>
@@ -744,10 +744,10 @@ function LoanPipelineSummary({ loans = [], onNavigate, loading = false }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--sp-3)' }}>
         {[
           { title: 'TOTAL PENGAJUAN', value: total, subtitle: 'Semua riwayat peminjaman' },
-          { title: 'ATASAN', value: tahap1, subtitle: 'Validasi atasan peminjam' },
-          { title: 'PENGELOLA', value: tahap2, subtitle: 'Review teknis & ketersediaan' },
-          { title: 'MGR LAB', value: tahap3, subtitle: 'Pengesahan izin final' },
-          { title: 'SERAH TERIMA', value: tahap4, subtitle: 'Cek fisik Pemeriksaan Kondisi bersama peminjam' },
+          { title: 'PENGELOLA', value: tahapPengelola, subtitle: 'Review teknis & ketersediaan' },
+          { title: 'ATASAN', value: tahapAtasan, subtitle: 'Mengetahui manajer peminjam' },
+          { title: 'MGR LAB', value: tahapMgrLab, subtitle: 'Pengesahan izin final' },
+          { title: 'SERAH TERIMA', value: tahapSerahTerima, subtitle: 'Cek fisik Pemeriksaan Kondisi bersama peminjam' },
         ].map((item) => (
           <div
             key={item.title}

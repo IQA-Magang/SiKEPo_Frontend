@@ -976,8 +976,8 @@ function hariTerlambat(loan) {
 // rencana tanggal kembali, backend mengubahnya menjadi KADALUARSA (job harian 07.00
 // atau saat ada aksi), jadi aksi persetujuan dan serah terima tidak ditampilkan lagi.
 const STATUS_BELUM_DISERAHKAN = [
-  "MENUNGGU_MANAGER_PEMINJAM",
   "MENUNGGU_PENGELOLA",
+  "MENUNGGU_MANAGER_PEMINJAM",
   "MENUNGGU_MANAGER_LAB",
   "MENUNGGU_SERAH_TERIMA",
   "DISETUJUI",
@@ -1010,17 +1010,17 @@ function metaTerlambat(hari) {
 
 // Badge status peminjaman (menggunakan mapping terpusat statusLabels.js)
 const STATUS_META = {
-  MENUNGGU_MANAGER_PEMINJAM: {
-    label: getLoanStatusLabel("MENUNGGU_MANAGER_PEMINJAM"),
-    badgeClass: "badge-warning",
-    color: "#d97706",
-    bg: "#fef3c7",
-  },
   MENUNGGU_PENGELOLA: {
     label: getLoanStatusLabel("MENUNGGU_PENGELOLA"),
     badgeClass: "badge-info",
     color: "#0284c7",
     bg: "#e0f2fe",
+  },
+  MENUNGGU_MANAGER_PEMINJAM: {
+    label: getLoanStatusLabel("MENUNGGU_MANAGER_PEMINJAM"),
+    badgeClass: "badge-warning",
+    color: "#d97706",
+    bg: "#fef3c7",
   },
   MENUNGGU_MANAGER_LAB: {
     label: getLoanStatusLabel("MENUNGGU_MANAGER_LAB"),
@@ -1079,7 +1079,7 @@ const STATUS_META = {
 };
 
 export default function LoanApproval({ onNavigate }) {
-  const { success, error: toastError, info } = useToast();
+  const { success, error: toastError, warning, info } = useToast();
   const currentUser = getCurrentUser();
   const currentUserId = Number(currentUser?.user_id ?? currentUser?.id ?? 0);
   const currentUserRole = currentUser?.role || "staff";
@@ -1374,7 +1374,7 @@ export default function LoanApproval({ onNavigate }) {
         return {
           canReview: true,
           stage: "manager_peminjam",
-          label: "Validasi Atasan Peminjam",
+          label: "Persetujuan Mengetahui Manajer Peminjam",
         };
       }
       return null;
@@ -1402,6 +1402,15 @@ export default function LoanApproval({ onNavigate }) {
     }
 
     // Default (roleFilter === 'SEMUA'):
+    // Tahap 1: Pengelola memeriksa kelayakan, ketersediaan alat & kelengkapan yang dibawa
+    if (loan.status === "MENUNGGU_PENGELOLA" && (isAdmin || isPengelola)) {
+      return {
+        canReview: true,
+        stage: "pengelola",
+        label: "Review Teknis Pengelola",
+      };
+    }
+    // Tahap 2: Manajer Peminjam memberikan persetujuan Mengetahui (+ TTD)
     if (
       loan.status === "MENUNGGU_MANAGER_PEMINJAM" &&
       (isManagerPeminjam || isAdmin)
@@ -1409,15 +1418,7 @@ export default function LoanApproval({ onNavigate }) {
       return {
         canReview: true,
         stage: "manager_peminjam",
-        label: "Validasi Atasan Peminjam",
-      };
-    }
-    // Pengelola me-review kelayakan & ketersediaan alat di Tahap 2
-    if (loan.status === "MENUNGGU_PENGELOLA" && (isAdmin || isPengelola)) {
-      return {
-        canReview: true,
-        stage: "pengelola",
-        label: "Review Teknis Pengelola",
+        label: "Persetujuan Mengetahui Manajer Peminjam",
       };
     }
     if (loan.status === "MENUNGGU_MANAGER_LAB" && (isManagerLab || isAdmin)) {
@@ -1737,10 +1738,10 @@ export default function LoanApproval({ onNavigate }) {
     const pendingAction = getPendingActionForUser(loan);
     const stage =
       pendingAction?.stage ||
-      (loan.status === "MENUNGGU_MANAGER_PEMINJAM"
-        ? "manager_peminjam"
-        : loan.status === "MENUNGGU_PENGELOLA"
-          ? "pengelola"
+      (loan.status === "MENUNGGU_PENGELOLA"
+        ? "pengelola"
+        : loan.status === "MENUNGGU_MANAGER_PEMINJAM"
+          ? "manager_peminjam"
           : loan.status === "MENUNGGU_MANAGER_LAB"
             ? "manager_lab"
             : "pengelola");
@@ -2238,10 +2239,14 @@ export default function LoanApproval({ onNavigate }) {
     }
   }
 
-  // Submit Keputusan Review Persetujuan (Tahap 1, 2, 3)
+  // Submit Keputusan Review Persetujuan (Pengelola -> Manajer Peminjam -> Manager Lab)
   async function handleSubmitDecision(e) {
     e.preventDefault();
     if (!selectedLoan) return;
+
+    // Manajer Peminjam hanya memberikan persetujuan Mengetahui (tidak bisa menolak)
+    const effectiveDecision =
+      activeReviewStage === "manager_peminjam" ? "setuju" : decisionAction;
 
     if (activeReviewStage === "pengelola") {
       const isAllTechChecksPassed =
@@ -2249,14 +2254,14 @@ export default function LoanApproval({ onNavigate }) {
         techCheckSpec &&
         techCheckOperator &&
         (!selectedLoan.is_eksternal || techCheckLocation);
-      if (!isAllTechChecksPassed && decisionAction === "setuju") {
+      if (!isAllTechChecksPassed && effectiveDecision === "setuju") {
         toastError(
           "Semua butir kelayakan & ketersediaan wajib diceklis untuk menyetujui peminjaman.",
         );
         setDecisionAction("tolak");
         return;
       }
-      if (decisionAction === "setuju" && !kelengkapanDibawa.trim()) {
+      if (effectiveDecision === "setuju" && !kelengkapanDibawa.trim()) {
         toastError(
           "Kelengkapan yang dibawa wajib diisi sebelum pengajuan diteruskan.",
         );
@@ -2268,14 +2273,14 @@ export default function LoanApproval({ onNavigate }) {
     // Pengelola Peralatan tidak bertanda tangan (keputusan rapat 11 Des 2026).
     const butuhTtd = activeReviewStage !== "pengelola";
 
-    if (decisionAction === "setuju" && butuhTtd && !digitalSignature?.trim()) {
+    if (effectiveDecision === "setuju" && butuhTtd && !digitalSignature?.trim()) {
       toastError(
         "Tanda tangan digital wajib dibubuhkan sebelum menyetujui pengajuan.",
       );
       return;
     }
 
-    if (decisionAction === "tolak" && !decisionNote.trim()) {
+    if (effectiveDecision === "tolak" && !decisionNote.trim()) {
       toastError("Alasan penolakan wajib diisi.");
       return;
     }
@@ -2284,7 +2289,7 @@ export default function LoanApproval({ onNavigate }) {
 
     try {
       const body = {
-        keputusan: decisionAction, // "setuju" atau "tolak"
+        keputusan: effectiveDecision, // "setuju" atau "tolak"
         catatan: decisionNote.trim(),
       };
 
@@ -2298,7 +2303,7 @@ export default function LoanApproval({ onNavigate }) {
         if (selectedLoan.is_eksternal) {
           body.cek_lokasi = Boolean(techCheckLocation);
         }
-        if (decisionAction === "setuju") {
+        if (effectiveDecision === "setuju") {
           body.kelengkapan_dibawa = kelengkapanDibawa.trim();
         }
       }
@@ -2307,8 +2312,11 @@ export default function LoanApproval({ onNavigate }) {
       if (isBackendId) {
         const res = await peminjamanApi.keputusan(selectedLoan.id, body);
         success(
-          res?.message || `Keputusan ${decisionAction} berhasil dicatat.`,
+          res?.message || `Keputusan ${effectiveDecision} berhasil dicatat.`,
         );
+        if (res?.email_warning) {
+          warning(res.email_warning);
+        }
         markNotificationsAsReadByRef({ ticketCode: selectedLoan.kode });
         await fetchLoans();
       } else {
@@ -2329,23 +2337,14 @@ export default function LoanApproval({ onNavigate }) {
 
             const updated = { ...item };
 
-            if (decisionAction === "tolak") {
+            if (effectiveDecision === "tolak") {
               updated.status = "DITOLAK";
-              if (activeReviewStage === "manager_peminjam") {
-                updated.approval_manager_peminjam = {
-                  ...updated.approval_manager_peminjam,
-                  status: "rejected",
-                  tanggal: nowFormatted,
-                  catatan: decisionNote,
-                  ttd: digitalSignature,
-                };
-              } else if (activeReviewStage === "pengelola") {
+              if (activeReviewStage === "pengelola") {
                 updated.approval_pengelola = {
                   ...updated.approval_pengelola,
                   status: "rejected",
                   tanggal: nowFormatted,
                   catatan: decisionNote,
-                  ttd: digitalSignature,
                   cek_spesifikasi: techCheckSpec,
                   cek_operator: techCheckOperator,
                   cek_jadwal_kalibrasi: techCheckSchedule,
@@ -2363,18 +2362,12 @@ export default function LoanApproval({ onNavigate }) {
               return updated;
             }
 
-            // JIKA MENYETUJUI / MENERUSKAN:
-            if (activeReviewStage === "manager_peminjam") {
-              updated.status = "MENUNGGU_PENGELOLA";
-              updated.approval_manager_peminjam = {
-                ...updated.approval_manager_peminjam,
-                status: "approved",
-                tanggal: nowFormatted,
-                catatan: decisionNote || "Disetujui oleh Atasan Peminjam.",
-                ttd: digitalSignature,
-              };
-            } else if (activeReviewStage === "pengelola") {
-              updated.status = "MENUNGGU_MANAGER_LAB";
+            // JIKA MENYETUJUI / MENERUSKAN (Pengelola -> Manajer Peminjam -> Manager Lab):
+            if (activeReviewStage === "pengelola") {
+              updated.status =
+                updated.approval_manager_peminjam?.status === "skipped"
+                  ? "MENUNGGU_MANAGER_LAB"
+                  : "MENUNGGU_MANAGER_PEMINJAM";
               updated.kelengkapan_dibawa = kelengkapanDibawa.trim();
               updated.approval_pengelola = {
                 ...updated.approval_pengelola,
@@ -2382,12 +2375,20 @@ export default function LoanApproval({ onNavigate }) {
                 tanggal: nowFormatted,
                 catatan:
                   decisionNote ||
-                  "Verifikasi teknis, wewenang operator, dan ketersediaan jadwal terpenuhi. Diteruskan ke Manager Lab.",
-                ttd: digitalSignature,
+                  "Verifikasi teknis, wewenang operator, dan ketersediaan jadwal terpenuhi. Diteruskan ke tahap berikutnya.",
                 cek_spesifikasi: techCheckSpec,
                 cek_operator: techCheckOperator,
                 cek_jadwal_kalibrasi: techCheckSchedule,
                 cek_lokasi: techCheckLocation,
+              };
+            } else if (activeReviewStage === "manager_peminjam") {
+              updated.status = "MENUNGGU_MANAGER_LAB";
+              updated.approval_manager_peminjam = {
+                ...updated.approval_manager_peminjam,
+                status: "approved",
+                tanggal: nowFormatted,
+                catatan: decisionNote || "Diketahui & disetujui oleh Manajer Peminjam.",
+                ttd: digitalSignature,
               };
             } else if (activeReviewStage === "manager_lab") {
               updated.status = "DISETUJUI";
@@ -2407,7 +2408,7 @@ export default function LoanApproval({ onNavigate }) {
         );
 
         success(
-          decisionAction === "setuju"
+          effectiveDecision === "setuju"
             ? `Persetujuan berhasil disimpan! Tiket peminjaman ${selectedLoan.kode || selectedLoan.id} diperbarui.`
             : `Pengajuan peminjaman ${selectedLoan.kode || selectedLoan.id} ditolak.`,
         );
@@ -2691,19 +2692,19 @@ export default function LoanApproval({ onNavigate }) {
               "Peminjam mengisi formulir pengajuan dan jadwal peminjaman.",
           },
           {
-            title: "Validasi Manajer Peminjam",
+            title: "Pemeriksaan Pengelola Peralatan",
             description:
-              "Manajer peminjam memvalidasi urgensi dan jadwal pengujian.",
+              "Pengelola memeriksa ketersediaan, kelayakan alat, operator, dan kelengkapan yang dibawa.",
           },
           {
-            title: "Pengelola Peralatan",
+            title: "Mengetahui Manajer Peminjam",
             description:
-              "Pengelola memeriksa ketersediaan, kelayakan alat, dan operator.",
+              "Manajer peminjam memberikan persetujuan mengetahui dan tanda tangan digital.",
           },
           {
             title: "Persetujuan Manager Lab Pemilik",
             description:
-              "Manager Lab pemilik meninjau dan menyetujui peminjaman.",
+              "Manager Lab pemilik meninjau dan mengesahkan peminjaman.",
           },
           {
             title: "Serah Terima & Checklist Pemeriksaan Kondisi",
@@ -6489,164 +6490,164 @@ export default function LoanApproval({ onNavigate }) {
                           );
                         })()}
 
-                      {/* Pilihan Keputusan */}
-                      <div
-                        className="form-group"
-                        style={{ marginBottom: "var(--sp-3)" }}
-                      >
-                        <label
-                          className="form-label"
-                          style={{ fontWeight: 600 }}
+                      {/* Pilihan Keputusan (tidak diperlukan untuk Manajer Peminjam karena hanya tahap Mengetahui) */}
+                      {activeReviewStage !== "manager_peminjam" && (
+                        <div
+                          className="form-group"
+                          style={{ marginBottom: "var(--sp-3)" }}
                         >
-                          Keputusan{" "}
-                          {activeReviewStage === "manager_peminjam"
-                            ? "Manager Peminjam"
-                            : activeReviewStage === "pengelola"
+                          <label
+                            className="form-label"
+                            style={{ fontWeight: 600 }}
+                          >
+                            Keputusan{" "}
+                            {activeReviewStage === "pengelola"
                               ? "Pengelola Peralatan"
                               : "Manager Lab"}{" "}
-                          <span className="required">*</span>
-                        </label>
-                        <div
-                          style={{ display: "flex", gap: 10, flexWrap: "wrap" }}
-                        >
-                          <button
-                            type="button"
-                            id="btn-keputusan-setuju"
-                            onClick={() => {
-                              const isAllPassed =
-                                techCheckSchedule &&
-                                techCheckSpec &&
-                                techCheckOperator &&
-                                (!selectedLoan.is_eksternal ||
-                                  techCheckLocation);
-                              if (
-                                activeReviewStage === "pengelola" &&
-                                !isAllPassed
-                              ) {
-                                toastError(
-                                  "Semua butir kelayakan & ketersediaan wajib diceklis untuk menyetujui peminjaman.",
-                                );
-                                setDecisionAction("tolak");
-                                return;
-                              }
-                              setDecisionAction("setuju");
-                            }}
-                            disabled={
-                              activeReviewStage === "pengelola" &&
-                              !(
-                                techCheckSchedule &&
-                                techCheckSpec &&
-                                techCheckOperator &&
-                                (!selectedLoan.is_eksternal ||
-                                  techCheckLocation)
-                              )
-                            }
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 8,
-                              padding: "8px 16px",
-                              borderRadius: "var(--radius-md, 8px)",
-                              fontSize: "13px",
-                              fontWeight: 600,
-                              cursor:
-                                activeReviewStage === "pengelola" &&
-                                  !(
-                                    techCheckSchedule &&
-                                    techCheckSpec &&
-                                    techCheckOperator &&
-                                    (!selectedLoan.is_eksternal ||
-                                      techCheckLocation)
-                                  )
-                                  ? "not-allowed"
-                                  : "pointer",
-                              opacity:
-                                activeReviewStage === "pengelola" &&
-                                  !(
-                                    techCheckSchedule &&
-                                    techCheckSpec &&
-                                    techCheckOperator &&
-                                    (!selectedLoan.is_eksternal ||
-                                      techCheckLocation)
-                                  )
-                                  ? 0.5
-                                  : 1,
-                              transition: "all 0.15s ease",
-                              border:
-                                decisionAction === "setuju"
-                                  ? "2px solid #16a34a"
-                                  : "1.5px solid #cbd5e1",
-                              background:
-                                decisionAction === "setuju"
-                                  ? "#f0fdf4"
-                                  : "#ffffff",
-                              color:
-                                decisionAction === "setuju"
-                                  ? "#15803d"
-                                  : "#475569",
-                              boxShadow:
-                                decisionAction === "setuju"
-                                  ? "0 1px 3px rgba(22, 163, 74, 0.15)"
-                                  : "none",
-                            }}
+                            <span className="required">*</span>
+                          </label>
+                          <div
+                            style={{ display: "flex", gap: 10, flexWrap: "wrap" }}
                           >
-                            <CheckCircle2
-                              size={16}
+                            <button
+                              type="button"
+                              id="btn-keputusan-setuju"
+                              onClick={() => {
+                                const isAllPassed =
+                                  techCheckSchedule &&
+                                  techCheckSpec &&
+                                  techCheckOperator &&
+                                  (!selectedLoan.is_eksternal ||
+                                    techCheckLocation);
+                                if (
+                                  activeReviewStage === "pengelola" &&
+                                  !isAllPassed
+                                ) {
+                                  toastError(
+                                    "Semua butir kelayakan & ketersediaan wajib diceklis untuk menyetujui peminjaman.",
+                                  );
+                                  setDecisionAction("tolak");
+                                  return;
+                                }
+                                setDecisionAction("setuju");
+                              }}
+                              disabled={
+                                activeReviewStage === "pengelola" &&
+                                !(
+                                  techCheckSchedule &&
+                                  techCheckSpec &&
+                                  techCheckOperator &&
+                                  (!selectedLoan.is_eksternal ||
+                                    techCheckLocation)
+                                )
+                              }
                               style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 8,
+                                padding: "8px 16px",
+                                borderRadius: "var(--radius-md, 8px)",
+                                fontSize: "13px",
+                                fontWeight: 600,
+                                cursor:
+                                  activeReviewStage === "pengelola" &&
+                                    !(
+                                      techCheckSchedule &&
+                                      techCheckSpec &&
+                                      techCheckOperator &&
+                                      (!selectedLoan.is_eksternal ||
+                                        techCheckLocation)
+                                    )
+                                    ? "not-allowed"
+                                    : "pointer",
+                                opacity:
+                                  activeReviewStage === "pengelola" &&
+                                    !(
+                                      techCheckSchedule &&
+                                      techCheckSpec &&
+                                      techCheckOperator &&
+                                      (!selectedLoan.is_eksternal ||
+                                        techCheckLocation)
+                                    )
+                                    ? 0.5
+                                    : 1,
+                                transition: "all 0.15s ease",
+                                border:
+                                  decisionAction === "setuju"
+                                    ? "2px solid #16a34a"
+                                    : "1.5px solid #cbd5e1",
+                                background:
+                                  decisionAction === "setuju"
+                                    ? "#f0fdf4"
+                                    : "#ffffff",
                                 color:
                                   decisionAction === "setuju"
-                                    ? "#16a34a"
-                                    : "#94a3b8",
+                                    ? "#15803d"
+                                    : "#475569",
+                                boxShadow:
+                                  decisionAction === "setuju"
+                                    ? "0 1px 3px rgba(22, 163, 74, 0.15)"
+                                    : "none",
                               }}
-                            />
-                            <span>Setuju</span>
-                          </button>
+                            >
+                              <CheckCircle2
+                                size={16}
+                                style={{
+                                  color:
+                                    decisionAction === "setuju"
+                                      ? "#16a34a"
+                                      : "#94a3b8",
+                                }}
+                              />
+                              <span>Setuju</span>
+                            </button>
 
-                          <button
-                            type="button"
-                            id="btn-keputusan-tolak"
-                            onClick={() => setDecisionAction("tolak")}
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 8,
-                              padding: "8px 16px",
-                              borderRadius: "var(--radius-md, 8px)",
-                              fontSize: "13px",
-                              fontWeight: 600,
-                              cursor: "pointer",
-                              transition: "all 0.15s ease",
-                              border:
-                                decisionAction === "tolak"
-                                  ? "2px solid #dc2626"
-                                  : "1.5px solid #cbd5e1",
-                              background:
-                                decisionAction === "tolak"
-                                  ? "#fef2f2"
-                                  : "#ffffff",
-                              color:
-                                decisionAction === "tolak"
-                                  ? "#b91c1c"
-                                  : "#475569",
-                              boxShadow:
-                                decisionAction === "tolak"
-                                  ? "0 1px 3px rgba(220, 38, 38, 0.15)"
-                                  : "none",
-                            }}
-                          >
-                            <XCircle
-                              size={16}
+                            <button
+                              type="button"
+                              id="btn-keputusan-tolak"
+                              onClick={() => setDecisionAction("tolak")}
                               style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 8,
+                                padding: "8px 16px",
+                                borderRadius: "var(--radius-md, 8px)",
+                                fontSize: "13px",
+                                fontWeight: 600,
+                                cursor: "pointer",
+                                transition: "all 0.15s ease",
+                                border:
+                                  decisionAction === "tolak"
+                                    ? "2px solid #dc2626"
+                                    : "1.5px solid #cbd5e1",
+                                background:
+                                  decisionAction === "tolak"
+                                    ? "#fef2f2"
+                                    : "#ffffff",
                                 color:
                                   decisionAction === "tolak"
-                                    ? "#dc2626"
-                                    : "#94a3b8",
+                                    ? "#b91c1c"
+                                    : "#475569",
+                                boxShadow:
+                                  decisionAction === "tolak"
+                                    ? "0 1px 3px rgba(220, 38, 38, 0.15)"
+                                    : "none",
                               }}
-                            />
-                            <span>Tolak</span>
-                          </button>
+                            >
+                              <XCircle
+                                size={16}
+                                style={{
+                                  color:
+                                    decisionAction === "tolak"
+                                      ? "#dc2626"
+                                      : "#94a3b8",
+                                }}
+                              />
+                              <span>Tolak</span>
+                            </button>
+                          </div>
                         </div>
-                      </div>
+                      )}
 
                       {/* Kelengkapan yang Dibawa (Wajib diisi Pengelola saat Setuju) */}
                       {decisionAction === "setuju" &&

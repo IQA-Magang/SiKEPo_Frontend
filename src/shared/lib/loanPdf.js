@@ -374,21 +374,21 @@ export function buildLoanF006Html(loan) {
   <table class="sig-table">
     <tr>
       <th>Diajukan,<br><strong>Peminjam</strong></th>
-      <th>Mengetahui,<br><strong>Mgr. ${esc(labPeminjamLabel)}</strong></th>
       <th>Diperiksa,<br><strong>Pengelola Peralatan</strong></th>
+      <th>Mengetahui,<br><strong>Mgr. ${esc(labPeminjamLabel)}</strong></th>
       <th>Disetujui,<br><strong>Mgr. ${esc(labPemilikLabel)}</strong></th>
     </tr>
     <tr>
       <td class="sig-cell-record">
         ${renderNameTimeCell(peminjamNama, loan.tanggal_pengajuan)}
       </td>
+      <td class="sig-cell-record">
+        ${renderNameTimeCell(appPengelola.nama || '', appPengelola.tanggal)}
+      </td>
       <td>
         <div class="sig-box">${renderSigBox(ttdMgrPeminjam, 'TTD Mgr Lab Peminjam', mgrPeminjamApproved, 'Disetujui di sistem')}</div>
         <div class="sig-meta">Nama: <strong>${esc(mgrPeminjamNama)}</strong></div>
         <div class="sig-meta">Tgl: ${esc(tglOrKosong(mgrPeminjamTanggal))}</div>
-      </td>
-      <td class="sig-cell-record">
-        ${renderNameTimeCell(appPengelola.nama || '', appPengelola.tanggal)}
       </td>
       <td>
         <div class="sig-box">${renderSigBox(ttdMgrLab, 'TTD Mgr Lab Pemilik', appMgrLab.status === 'approved', 'Disetujui di sistem')}</div>
