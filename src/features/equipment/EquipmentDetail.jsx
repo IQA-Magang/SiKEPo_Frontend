@@ -957,7 +957,13 @@ export default function EquipmentDetail({
     labId != null &&
     String(currentUserLabId) !== String(labId);
   const canViewLabDocuments = !isOtherLabStaff;
-  const pic = [room?.pic_user, assetGroup?.pic].find(
+  const pic = [
+    peralatan.pic_user,
+    lab?.manager,
+    room?.labs?.manager,
+    room?.pic_user,
+    assetGroup?.pic,
+  ].find(
     (person) =>
       person &&
       String(person.user_id ?? person.id) === String(peralatan.pic_id),
