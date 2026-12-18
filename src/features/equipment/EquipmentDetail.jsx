@@ -622,6 +622,11 @@ export default function EquipmentDetail({
   async function handleUploadFoto(e) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (photoUrl || String(peralatan?.foto || "").trim()) {
+      setMsg("Foto sudah ada dan tidak dapat diubah.");
+      e.target.value = "";
+      return;
+    }
     setUploading(true);
     setMsg("");
     try {
@@ -1730,7 +1735,7 @@ export default function EquipmentDetail({
                         <span className="equipment-info-row__value is-mono">
                           {peralatan.nomor_aset || "–"}
                         </span>
-                        {canEditEquipment && (
+                        {canEditEquipment && !photoUrl && (
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
@@ -1817,6 +1822,17 @@ export default function EquipmentDetail({
                     label="Terdaftar Pada"
                     value={formatDate(peralatan.created_at)}
                   />
+                  <InfoRow
+                    label="Diinput Oleh"
+                    value={
+                      peralatan.created_by?.name ||
+                      peralatan.created_by?.nama_lengkap ||
+                      peralatan.created_by?.nama ||
+                      peralatan.pic_user?.name ||
+                      pic?.name ||
+                      "Belum tersedia"
+                    }
+                  />
                   {technicalRows.map(({ label, value }) => (
                     <InfoRow key={label} label={label} value={value} />
                   ))}
@@ -1853,7 +1869,7 @@ export default function EquipmentDetail({
                       <span>Belum ada foto</span>
                     </div>
                   )}
-                  {canEditEquipment && (
+                  {canEditEquipment && !photoUrl && (
                     <div style={{ marginTop: "var(--sp-3)" }}>
                       <label
                         className="btn btn-secondary"
@@ -1873,7 +1889,7 @@ export default function EquipmentDetail({
                           </>
                         ) : (
                           <>
-                            <Upload size={14} /> {photoUrl ? "Ganti Foto" : "Unggah Foto"}
+                            <Upload size={14} /> Unggah Foto
                           </>
                         )}
                       </label>

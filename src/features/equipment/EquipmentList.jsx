@@ -23,6 +23,19 @@ import {
 } from "../../shared/services/api.js";
 import { ACCESS, ACTIONS, can } from "../../shared/utils/permissions.js";
 import { usePagination } from "../../shared/components/ui/Pagination.jsx";
+
+function formatInputDateTime(dateString) {
+  if (!dateString) return "–";
+  try {
+    return new Date(dateString).toLocaleDateString("id-ID", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    });
+  } catch {
+    return dateString;
+  }
+}
 import PaginatedDataTable from "../../shared/components/ui/PaginatedDataTable.jsx";
 import TableFilters from "../../shared/components/ui/TableFilters.jsx";
 import WorkflowGuide from "../../shared/components/ui/WorkflowGuide.jsx";
@@ -600,8 +613,20 @@ export default function EquipmentList({
     },
     {
       key: "last-user",
-      header: "Pemakai Terakhir",
+      header: "Peminjam / Pemakai",
       render: (p) => {
+        if (p?.pengajuan_aktif?.peminjam_nama) {
+          return (
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2 }}>
+              <span style={{ fontWeight: 600, color: "var(--clr-dark-800)", fontSize: "13px" }}>
+                {p.pengajuan_aktif.peminjam_nama}
+              </span>
+              <span className="badge badge-warning" style={{ fontSize: "10px", padding: "1px 6px" }}>
+                {p.pengajuan_aktif.status === "SEDANG_DIPINJAM" ? "Sedang Dipinjam" : "Pengajuan Aktif"}
+              </span>
+            </div>
+          );
+        }
         if (!p.pemakai_terakhir)
           return <span style={{ color: "var(--clr-dark-400)" }}>–</span>;
         return (
@@ -639,6 +664,29 @@ export default function EquipmentList({
           </div>
         );
       },
+    },
+    {
+      key: "created-by",
+      header: "Diinput Oleh",
+      render: (p) => (
+        <span style={{ fontWeight: 600, color: "var(--clr-dark-800)" }}>
+          {p.created_by?.name ||
+            p.created_by?.nama_lengkap ||
+            p.created_by?.nama ||
+            p.pic_user?.name ||
+            p.pic?.name ||
+            "–"}
+        </span>
+      ),
+    },
+    {
+      key: "created-at",
+      header: "Tanggal Input",
+      render: (p) => (
+        <span style={{ color: "var(--clr-dark-700)", whiteSpace: "nowrap" }}>
+          {formatInputDateTime(p.created_at)}
+        </span>
+      ),
     },
     {
       key: "actions",
@@ -824,19 +872,6 @@ export default function EquipmentList({
                 {qrPdfDownloadingSize === "3.5x2"
                   ? `Menyiapkan QR ${qrPdfProgress}/${approvedEquipmentForQr.length}...`
                   : "QR PDF 3,5 × 2 cm"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => downloadApprovedEquipmentQrPdf(5, 3)}
-                disabled={Boolean(qrPdfDownloadingSize) || approvedEquipmentForQr.length === 0}
-                id="btn-download-qr-peralatan-large"
-                title="Unduh QR Code semua peralatan yang disetujui dengan ukuran 5 × 3 cm"
-              >
-                <Download size={16} />{" "}
-                {qrPdfDownloadingSize === "5x3"
-                  ? `Menyiapkan QR ${qrPdfProgress}/${approvedEquipmentForQr.length}...`
-                  : "QR PDF Besar 5 × 3 cm"}
               </button>
               <button
                 className="btn btn-primary"

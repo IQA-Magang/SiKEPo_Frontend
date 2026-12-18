@@ -14,6 +14,19 @@ import PendingVerificationTable from "./PendingVerificationTable.jsx";
 import ReviewVerificationTable from "./ReviewVerificationTable.jsx";
 import VerificationActionLogModal from "./VerificationActionLogModal.jsx";
 
+function formatVerificationInputDateTime(dateString) {
+  if (!dateString) return "-";
+  try {
+    return new Date(dateString).toLocaleDateString("id-ID", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    });
+  } catch {
+    return dateString;
+  }
+}
+
 const sortByAssetNumber = (items, getAssetNumber) =>
   [...items].sort((first, second) => {
     const firstNumber = getAssetNumber(first);
@@ -79,6 +92,10 @@ export default function VerificationListPage({
     const searchable = [
       item.peralatan?.nama_peralatan,
       item.peralatan?.nomor_aset,
+      item.pic_user?.name,
+      item.pic_user?.nama_lengkap,
+      item.pic_user?.nama,
+      item.pic_user?.nip,
     ]
       .filter(Boolean)
       .join(" ")
@@ -174,6 +191,30 @@ export default function VerificationListPage({
             </div>
           )}
         </>
+      ),
+    },
+    {
+      key: "created-by",
+      header: "Diinput Oleh",
+      render: (item) => (
+        <span style={{ fontWeight: "var(--fw-medium)", color: "var(--clr-dark-900)" }}>
+          {item.created_by?.name ||
+            item.created_by?.nama_lengkap ||
+            item.created_by?.nama ||
+            item.peralatan?.created_by?.name ||
+            item.peralatan?.pic_user?.name ||
+            item.pic_user?.name ||
+            "-"}
+        </span>
+      ),
+    },
+    {
+      key: "created-at",
+      header: "Tanggal Input",
+      render: (item) => (
+        <span style={{ color: "var(--clr-dark-700)", whiteSpace: "nowrap" }}>
+          {formatVerificationInputDateTime(item.created_at)}
+        </span>
       ),
     },
     {
@@ -292,6 +333,22 @@ export default function VerificationListPage({
           )}
         </>
       ),
+    },
+    {
+      key: "submitted-by",
+      header: "Diajukan Oleh",
+      render: (item) => {
+        const applicant = item.pic_user || item.pic;
+        const name = applicant?.name || applicant?.nama_lengkap || applicant?.nama || "-";
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <span style={{ fontWeight: "var(--fw-medium)", color: "var(--clr-dark-900)" }}>{name}</span>
+            {applicant?.nip && (
+              <small style={{ color: "var(--clr-dark-500)" }}>{applicant.nip}</small>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "category-location",

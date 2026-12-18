@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import './equipment.css';
 import { ArrowLeft, ArrowRight, Package, Upload, FileText, Trash2, Info, Layers, CheckCircle, Plus, HardDrive, ShieldCheck } from 'lucide-react';
-import { peralatanApi, kalibrasiApi, verifikasiFungsiApi, dokumenApi, labsApi, ruanganApi, kelompokAssetApi, STATIC_EQUIPMENT_CATEGORIES } from '../../shared/services/api.js';
+import { peralatanApi, kalibrasiApi, verifikasiFungsiApi, dokumenApi, labsApi, ruanganApi, kelompokAssetApi, STATIC_EQUIPMENT_CATEGORIES, getCurrentUser } from '../../shared/services/api.js';
 import { useToast } from '../../app/providers/ToastContext.jsx';
 import { Button, FormField } from '../../shared/components/ui/index.js';
 import {
@@ -24,11 +24,22 @@ function getAssetGroupOptionLabel(assetGroup) {
     : name;
 }
 
+function formatInputTimestamp(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return "–";
+  return date.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+}
+
 // ------------------------------------------------------------------
 // Form Tambah Peralatan
 // ------------------------------------------------------------------
 export default function EquipmentCreate({ onNavigate }) {
   const { success: toastSuccess } = useToast();
+  const currentUser = getCurrentUser();
+  const [inputTimestamp] = useState(() => new Date());
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -969,6 +980,8 @@ export default function EquipmentCreate({ onNavigate }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)', background: 'var(--clr-dark-50)', padding: 'var(--sp-5)', borderRadius: 'var(--radius-lg)' }}>
               <ConfirmRow label="Nama Peralatan" value={form.nama_peralatan} />
               <ConfirmRow label="Nomor Aset" value={customNomorAset ? `${customNomorAset} (Custom)` : `Otomatis (Format: Angka/${labCode})`} />
+              <ConfirmRow label="Diinput Oleh" value={currentUser?.name || currentUser?.nama_lengkap || currentUser?.nama || "–"} />
+              <ConfirmRow label="Tanggal Input" value={formatInputTimestamp(inputTimestamp)} />
 
               <ConfirmRow label="Foto Peralatan" value={photoFile ? photoFile.name : '–'} />
               <ConfirmRow label="Kategori" value={categories.find((k) => k.id === form.kategori_id)?.label || '–'} />
